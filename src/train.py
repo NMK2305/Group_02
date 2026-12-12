@@ -1,0 +1,291 @@
+"""Label-free DFCN training and reusable pretraining checkpoints."""
+
+from collections.abc import Iterator
+from dataclasses import asdict, dataclass
+from math import isfinite
+from pathlib import Path
+
+import numpy as np
+import torch
+from scipy import sparse
+from sklearn.cluster import KMeans
+from torch import Tensor
+from torch.nn import functional as F
+
+from .data import normalize_adjacency
+from .losses import (
+    graph_losses,
+    reconstruction_loss,
+    soft_assignments,
+    target_distribution,
+    triplet_kl,
+)
+from .models import DFCN, BackboneOutput
+
+
+@dataclass(frozen=True)
+class TrainConfig:
+    """Epoch counts and optimization settings for one fixed DFCN training run."""
+
+    pretrain_epochs: int = 30
+    joint_epochs: int = 100
+    finetune_epochs: int = 200
+    lr: float = 1e-4
+    adjacency_weight: float = 0.1
+    kl_weight: float = 10.0
+    target_interval: int = 1
+    n_init: int = 20
+    mean_losses: bool = False
+    batch_size: int | None = None
+
+    def __post_init__(self):
+        if (
+            self.pretrain_epochs < 0
+            or self.joint_epochs < 0
+            or self.finetune_epochs < 0
+        ):
+            raise ValueError("Epoch counts must be nonnegative")
+        if self.batch_size is not None and self.batch_size < 1:
+            raise ValueError("batch_size must be positive or None")
+        if self.target_interval < 1 or self.n_init < 1:
+            raise ValueError("target_interval and n_init must be positive")
+        if not isfinite(self.lr) or self.lr <= 0:
+            raise ValueError("lr must be finite and positive")
+        if not all(
+            isfinite(v) and v >= 0 for v in (self.adjacency_weight, self.kl_weight)
+        ):
+            raise ValueError("Loss weights must be finite and nonnegative")
+
+
+@dataclass
+class TrainingResult:
+    """Trained network, final node-aligned NumPy embedding and per-stage losses."""
+
+    model: DFCN
+    embedding: np.ndarray
+    loss_history: dict[str, list[float]]
+
+
+def graph_tensors(
+    features: np.ndarray | sparse.spmatrix,
+    adjacency: sparse.spmatrix,
+    *,
+    device: str = "cpu",
+) -> tuple[Tensor, Tensor]:
+    """Convert X and raw A to dense float32 features and symmetric normalized A.
+
+    Inputs use loader row order. CPU and CUDA keep the graph in sparse COO.
+    MPS uses a dense graph because its sparse kernel support is limited.
+    """
+    x = features.toarray() if sparse.issparse(features) else np.asarray(features)
+    if x.ndim != 2 or not x.size or not np.isfinite(x).all():
+        raise ValueError("Expected a nonempty finite feature matrix")
+    if adjacency.shape != (len(x), len(x)):
+        raise ValueError("Adjacency shape must match the feature rows")
+    a = normalize_adjacency(adjacency, mode="symmetric")
+    if torch.device(device).type == "mps":
+        adj = torch.as_tensor(a.toarray(), device=device)
+    else:
+        coo = a.tocoo()
+        coords = np.stack((coo.row, coo.col))
+        adj = (
+            torch.sparse_coo_tensor(coords, coo.data, coo.shape, check_invariants=True)
+            .coalesce()
+            .to(device)
+        )
+    return torch.as_tensor(
+        np.ascontiguousarray(x), dtype=torch.float32, device=device
+    ), adj
+
+
+def _step(loss: Tensor, optimizer: torch.optim.Optimizer) -> float:
+    """Apply a single update, rejecting nonfinite losses and gradient norms."""
+    if not torch.isfinite(loss):
+        raise FloatingPointError("Nonfinite training loss")
+    optimizer.zero_grad(set_to_none=True)
+    loss.backward()
+    parameters = [p for group in optimizer.param_groups for p in group["params"]]
+    # Check the norm without clipping finite gradients.
+    torch.nn.utils.clip_grad_norm_(parameters, float("inf"), error_if_nonfinite=True)
+    optimizer.step()
+    return loss.item()
+
+
+@torch.no_grad()
+def _embedding(model: DFCN, x: Tensor, adj: Tensor) -> np.ndarray:
+    """Return the final fused embedding in node order without loading a decoder."""
+    model.eval()
+    return model.encode(x, adj).z.cpu().numpy()
+
+
+def _batches(
+    x: Tensor, adj: Tensor, size: int | None, generator: torch.Generator
+) -> Iterator[tuple[slice | Tensor, Tensor, Tensor]]:
+    """Yield original IDs, features and matching submatrices of normalized A.
+
+    Each node occurs once per epoch. Keep full-graph normalization coefficients
+    for retained edges. Cross-batch edges are absent from a minibatch update.
+    """
+    if size is None or size >= len(x):
+        yield slice(None), x, adj
+        return
+    order = torch.randperm(len(x), generator=generator).to(x.device)
+    if adj.layout != torch.strided:
+        coo = adj.to_sparse_coo().coalesce()
+        rows, cols = coo.indices()
+        positions = torch.empty_like(order)
+        positions[order] = torch.arange(len(x), device=x.device)
+        perm_rows, perm_cols = positions[rows], positions[cols]
+    for offset in range(0, len(x), size):
+        ids = order[offset : offset + size]
+        if adj.layout == torch.strided:
+            block = adj[ids[:, None], ids]
+        else:
+            row, col = perm_rows - offset, perm_cols - offset
+            inside = (row >= 0) & (col >= 0) & (row < len(ids)) & (col < len(ids))
+            block = x.new_zeros((len(ids), len(ids)))
+            block[row[inside], col[inside]] = coo.values()[inside]
+        yield ids, x[ids], block
+
+
+def _reconstruction(
+    output: BackboneOutput, x: Tensor, adj: Tensor, config: TrainConfig
+) -> Tensor:
+    """Apply the same reconstruction settings during pretraining and fine-tuning."""
+    return reconstruction_loss(
+        output,
+        x,
+        adj,
+        adjacency_weight=config.adjacency_weight,
+        mean=config.mean_losses,
+    )
+
+
+def pretrain(
+    model: DFCN, x: Tensor, adj: Tensor, config: TrainConfig, *, seed: int
+) -> dict[str, list[float]]:
+    """Fit each branch, train both decoders from fusion, then initialize centers.
+
+    Operates on dense X and already-normalized adjacency. Mutates the model
+    and returns the mean batch loss per epoch for each reconstruction stage.
+    """
+    n_clusters = model.centers.shape[0]
+    if n_clusters > len(x):
+        raise ValueError("Cluster count exceeds the number of nodes")
+    model.train()
+    generator = torch.Generator().manual_seed(seed)
+    history = {"ae": [], "igae": [], "joint": []}
+    ae_opt = torch.optim.Adam(model.ae.parameters(), lr=config.lr)
+    graph_opt = torch.optim.Adam(model.igae.parameters(), lr=config.lr)
+    for _ in range(config.pretrain_epochs):
+        ae_losses, graph_losses_epoch = [], []
+        for _, xb, ab in _batches(x, adj, config.batch_size, generator):
+            _, x_hat = model.ae(xb)
+            ae_losses.append(_step(F.mse_loss(x_hat, xb), ae_opt))
+            z, z_hat = model.igae(xb, ab)
+            weighted, structure = graph_losses(
+                z, z_hat, xb, ab, mean=config.mean_losses
+            )
+            loss = weighted + config.adjacency_weight * structure
+            graph_losses_epoch.append(_step(loss, graph_opt))
+        history["ae"].append(float(np.mean(ae_losses)))
+        history["igae"].append(float(np.mean(graph_losses_epoch)))
+
+    joint_opt = torch.optim.Adam(model.parameters(), lr=config.lr)
+    for _ in range(config.joint_epochs):
+        losses = []
+        for _, xb, ab in _batches(x, adj, config.batch_size, generator):
+            loss = _reconstruction(model(xb, ab), xb, ab, config)
+            losses.append(_step(loss, joint_opt))
+        history["joint"].append(float(np.mean(losses)))
+
+    z = _embedding(model, x, adj)
+    init = KMeans(n_clusters=n_clusters, n_init=config.n_init, random_state=seed)
+    init.fit(z)
+    with torch.no_grad():
+        model.centers.copy_(torch.as_tensor(init.cluster_centers_))
+    return history
+
+
+def fine_tune(
+    model: DFCN, x: Tensor, adj: Tensor, config: TrainConfig, *, seed: int
+) -> dict[str, list[float]]:
+    """Optimize pretrained DFCN, refreshing frozen targets every T epochs.
+
+    Compute targets over all nodes to retain global cluster frequencies.
+    Return epoch means of total loss and both unweighted terms.
+    """
+    model.train()
+    generator = torch.Generator().manual_seed(seed + 1)
+    optimizer = torch.optim.Adam(model.parameters(), lr=config.lr)
+    history = {"finetune": [], "reconstruction": [], "kl": []}
+    target = None
+    for epoch in range(config.finetune_epochs):
+        refresh = epoch % config.target_interval == 0
+        losses = []
+        for ids, xb, ab in _batches(x, adj, config.batch_size, generator):
+            output = model(xb, ab)
+            if refresh:
+                # Refresh once before the first optimizer step of this epoch.
+                with torch.no_grad():
+                    z = output.z if len(xb) == len(x) else model.encode(x, adj).z
+                    target = target_distribution(soft_assignments(z, model.centers))
+                refresh = False
+            assert target is not None
+            rec = _reconstruction(output, xb, ab, config)
+            kl = triplet_kl(output, model.centers, target[ids], mean=config.mean_losses)
+            total = _step(rec + config.kl_weight * kl, optimizer)
+            losses.append((total, rec.item(), kl.item()))
+        for key, value in zip(
+            ("finetune", "reconstruction", "kl"), np.mean(losses, axis=0), strict=True
+        ):
+            history[key].append(float(value))
+    return history
+
+
+def train_dfcn(
+    features: np.ndarray | sparse.spmatrix,
+    adjacency: sparse.spmatrix,
+    n_clusters: int,
+    *,
+    seed: int,
+    config: TrainConfig = TrainConfig(),
+    device: str = "cpu",
+    model_kwargs: dict | None = None,
+    pretrained_path: Path | None = None,
+) -> TrainingResult:
+    """Train from raw graph inputs with no class labels or evaluation feedback.
+
+    model_kwargs overrides DFCN widths and attention block size. If supplied,
+    pretrained_path receives a checkpoint after center initialization and
+    before fine-tuning. Return the final model, embedding and stage histories.
+    """
+    x, adj = graph_tensors(features, adjacency, device=device)
+    with torch.random.fork_rng(devices=[]):
+        torch.random.default_generator.manual_seed(seed)
+        model = DFCN(x.size(1), n_clusters, **(model_kwargs or {})).to(device)
+    history = pretrain(model, x, adj, config, seed=seed)
+    if pretrained_path is not None:
+        path = Path(pretrained_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(
+            {
+                "model_kwargs": model.architecture,
+                "state_dict": model.state_dict(),
+                "seed": seed,
+                "config": asdict(config),
+                "history": history,
+            },
+            path,
+        )
+    history.update(fine_tune(model, x, adj, config, seed=seed))
+    return TrainingResult(model, _embedding(model, x, adj), history)
+
+
+def load_pretrained(path: Path, *, device: str = "cpu") -> DFCN:
+    """Restore the fusion backbone and initialized centers before fine-tuning."""
+    saved = torch.load(path, weights_only=True, map_location="cpu")
+    with torch.random.fork_rng(devices=[]):
+        model = DFCN(**saved["model_kwargs"])
+    model.load_state_dict(saved["state_dict"])
+    return model.to(device).eval()

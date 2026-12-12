@@ -5,8 +5,9 @@ between feature dimensions improves clustering on attributed graphs.
 
 **Status** — The data pipeline downloads, verifies and prepares all six DCRN
 benchmarks and Wiki. The shared evaluation module scores predictions, summarizes
-seeds and compares means with the paper. Neural models, experiment notebooks,
-public runs and the report are pending.
+seeds and compares means with the paper. The [DFCN backbone](docs/backbone.md)
+supports pretraining, checkpoint reuse and single-view fine-tuning. DCRN-specific
+components, experiment notebooks, public runs and the report are pending.
 
 ## Paper and scope
 
@@ -134,6 +135,27 @@ performs row-wise L1 normalization. Use
 `preprocess_features(x, n_components=128, seed=42)` for an optional centered
 PCA projection with a dense output. The papers do not specify a universal
 PCA dimension. Record any projection, normalization and seed in the run config.
+
+## Train the DFCN backbone
+
+This short CPU check runs all optimizer stages using DBLP. It uses one epoch
+per stage so the output only verifies the integration. See the
+[backbone guide](docs/backbone.md) for the longer schedule, known performance
+gap, batched training and two-view integration.
+
+```python
+from src.data import load_dataset
+from src.evaluate import evaluate_embeddings
+from src.train import TrainConfig, train_dfcn
+
+graph = load_dataset("dblp")
+cfg = TrainConfig(pretrain_epochs=1, joint_epochs=1, finetune_epochs=1)
+result = train_dfcn(
+    graph.features, graph.adjacency, graph.spec.classes, seed=0, config=cfg
+)
+print(result.embedding.shape)
+print(evaluate_embeddings(result.embedding, graph.labels, graph.spec.classes, seed=0))
+```
 
 ## Evaluate clustering results
 
