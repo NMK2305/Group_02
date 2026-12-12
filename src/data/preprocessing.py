@@ -1,0 +1,77 @@
+"""Sparse graph and feature transformations independent of class labels."""
+
+import numpy as np
+from scipy import sparse
+from sklearn.decomposition import PCA
+from sklearn.preprocessing import normalize
+
+
+def _copy_adjacency(matrix: sparse.spmatrix) -> sparse.csr_matrix:
+    """Validate a graph before manipulating its weights or diagonal."""
+    graph = sparse.csr_matrix(matrix, dtype=np.float32, copy=True)
+    if graph.shape[0] != graph.shape[1]:
+        raise ValueError("Adjacency must be square")
+    if not np.isfinite(graph.data).all() or (graph.data < 0).any():
+        raise ValueError("Adjacency must contain finite nonnegative weights")
+    return graph
+
+
+def canonical_adjacency(matrix: sparse.spmatrix) -> sparse.csr_matrix:
+    """Return a binary undirected CSR graph without loops, preserving all node IDs.
+
+    Nonzero positive weights in either direction denote a single edge. Negative
+    weights and nonfinite values are invalid for the DCRN graph definition.
+    """
+    graph = _copy_adjacency(matrix)
+    graph.setdiag(0)
+    graph.eliminate_zeros()
+    graph = graph.maximum(graph.T).tocsr()
+    graph.data.fill(1)
+    graph.sort_indices()
+    return graph
+
+
+def normalize_adjacency(
+    adjacency: sparse.spmatrix, mode: str = "row", *, self_loops: bool = True
+) -> sparse.csr_matrix:
+    """Return row or symmetric normalization of a nonnegative square adjacency.
+
+    Set the diagonal to one (or zero if self_loops is false) before calculating
+    degrees. Isolated nodes without loops retain zero rows. The input is unchanged.
+    """
+    if mode not in ("row", "symmetric"):
+        raise ValueError("mode must be 'row' or 'symmetric'")
+    graph = _copy_adjacency(adjacency)
+    graph.setdiag(float(self_loops))
+    graph.eliminate_zeros()
+    degree = np.asarray(graph.sum(axis=1)).ravel()
+    inverse = np.zeros_like(degree)
+    np.divide(1, degree, out=inverse, where=degree > 0)
+    if mode == "row":
+        return graph.multiply(inverse[:, None]).tocsr()
+    scale = np.sqrt(inverse)
+    return graph.multiply(scale[:, None]).multiply(scale).tocsr()
+
+
+def preprocess_features(
+    features: sparse.spmatrix,
+    *,
+    row_normalize: bool = False,
+    n_components: int | None = None,
+    seed: int = 42,
+) -> sparse.csr_matrix | np.ndarray:
+    """Return float32 CSR features or a dense, centered PCA projection.
+
+    Optionally normalize rows to unit L1 norm before projection. With a requested
+    component count, use seeded ARPACK on sparse inputs, preserving node order.
+    """
+    x = sparse.csr_matrix(features, dtype=np.float32, copy=True)
+    if not np.isfinite(x.data).all():
+        raise ValueError("Features must be finite")
+    if row_normalize:
+        x = normalize(x, norm="l1", copy=False)
+    if n_components is None:
+        return x
+    if not 0 < n_components < min(x.shape):
+        raise ValueError("ARPACK requires 0 < n_components < min(features.shape)")
+    return PCA(n_components, svd_solver="arpack", random_state=seed).fit_transform(x)

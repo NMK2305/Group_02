@@ -1,7 +1,7 @@
 [project]
 name = "dcrn-reproduction"
 version = "0.1.0"
-description = "Core reproduction of Dual Correlation Reduction Network for attributed graph clustering"
+description = "Reproduction of Dual Correlation Reduction Network for attributed graph clustering"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
