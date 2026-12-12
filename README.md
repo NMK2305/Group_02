@@ -4,7 +4,9 @@ This project investigates whether reducing correlations between nodes and
 between feature dimensions improves clustering on attributed graphs.
 
 **Status** — The data pipeline downloads, verifies and prepares all six DCRN
-benchmarks and Wiki. The models, experiments, public runs and report are pending.
+benchmarks and Wiki. The shared evaluation module scores predictions, summarizes
+seeds and compares means with the paper. Neural models, experiment notebooks,
+public runs and the report are pending.
 
 ## Paper and scope
 
@@ -133,13 +135,63 @@ performs row-wise L1 normalization. Use
 PCA projection with a dense output. The papers do not specify a universal
 PCA dimension. Record any projection, normalization and seed in the run config.
 
-### Tests
+## Evaluate clustering results
+
+Use `src.metrics.evaluate_clustering(y_true, y_pred)` for existing predictions.
+For embeddings, use `src.evaluate.cluster_embeddings` to retain predicted IDs,
+or `evaluate_embeddings` to fit K-means and score the result in one call.
+Pass the number of clusters from metadata. Ground-truth assignments only enter
+the scoring step.
+
+This local example checks the K-means baseline on DBLP using raw attributes.
+Replace `graph.features` with the learned embedding for a neural model.
+
+```python
+from src.data import load_dataset
+from src.evaluate import aggregate_results, compare_with_paper, evaluate_embeddings
+
+graph = load_dataset("dblp")
+seeds = range(10)
+runs = []
+for seed in seeds:
+    scores = evaluate_embeddings(
+        graph.features, graph.labels, graph.spec.classes, seed, n_init=20
+    )
+    runs.append({
+        "dataset": graph.spec.name, "dataset_sha256": graph.spec.sha256,
+        "model": "kmeans", "config": {"n_init": 20}, "seed": seed, **scores,
+    })
+
+summary = aggregate_results(runs, expected_seeds=seeds)
+paper = {"acc": 38.65, "nmi": 11.45, "ari": 6.97, "macro_f1": 31.92}  # Table 3
+print(summary)
+print(compare_with_paper(summary, paper))
+```
+
+- **Scoring.** Supply two nonempty 1D integer vectors in the same node order.
+  ACC and macro F1 share the Hungarian assignment that maximizes correct matches.
+  IDs are ordered by first appearance for tie handling. Extra clusters count as
+  errors and every true class enters macro F1. Arithmetic NMI and adjusted Rand
+  index use the original partitions. ARI can be negative.
+- **Repetitions.** Each seed produces one run. We use 20 K-means initializations
+  within a run and population standard deviation (`ddof=0`) across runs. These
+  are project conventions. Keep scores as unrounded fractions.
+- **Aggregation.** Pass one configuration at a time. Include `dataset`,
+  `dataset_sha256`, `model`, `variant`, `source` and `config` when applicable.
+  Put shared hyperparameters inside `config`. The aggregator rejects conflicting
+  metadata, duplicate seeds and invalid scores. Supply `expected_seeds` to
+  check for missing or unexpected seeds.
+- **Paper comparison.** Enter reference means in percent. The signed gap is
+  reproduced minus published in percentage points. Absolute relative error
+  is a percentage and returns `None` for a zero or missing reference.
+
+## Tests
 
 ```sh
 # Synthetic fixtures only. No dataset downloads.
 uv run --locked python -m unittest discover -v
 
-# After preparing all seven archives at the default root, rebuild and reload each offline.
+# Rebuild and reload all seven local archives offline and score K-means on DBLP.
 DCRN_TEST_DATA=1 uv run --locked python -m unittest discover -v
 ```
 
