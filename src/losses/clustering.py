@@ -1,0 +1,38 @@
+"""DFCN triplet self-supervision, equations 10–12."""
+
+import torch
+from torch import Tensor
+from torch.nn import functional as F
+
+from ..models.dfcn import Embeddings
+
+
+def soft_assignments(z: Tensor, centers: Tensor, *, dof: float = 1.0) -> Tensor:
+    """Compute row-normalized Student-t similarities to the shared cluster centers."""
+    if dof <= 0:
+        raise ValueError("Student-t degrees of freedom must be positive")
+    distance_sq = (z[:, None] - centers[None, :]).square().sum(dim=2)
+    logits = -0.5 * (dof + 1) * torch.log1p(distance_sq / dof)
+    return logits.softmax(dim=1)
+
+
+@torch.no_grad()
+def target_distribution(q: Tensor) -> Tensor:
+    """Sharpen fused assignments, correct cluster frequency and freeze the target."""
+    weights = q.square() / q.sum(dim=0).clamp_min(torch.finfo(q.dtype).tiny)
+    return weights / weights.sum(dim=1, keepdim=True)
+
+
+def triplet_kl(
+    embeddings: Embeddings, centers: Tensor, target: Tensor, *, mean: bool = False
+) -> Tensor:
+    """Return KL from a fixed target to the arithmetic mean of the three assignments.
+
+    Sum over nodes per DFCN equation 12, or divide by N when mean=True.
+    """
+    q = soft_assignments(embeddings.z, centers)
+    q_ae = soft_assignments(embeddings.z_ae, centers)
+    q_igae = soft_assignments(embeddings.z_igae, centers)
+    mixture = (q + q_ae + q_igae) / 3
+    log_q = mixture.clamp_min(torch.finfo(q.dtype).tiny).log()
+    return F.kl_div(log_q, target.detach(), reduction="batchmean" if mean else "sum")
