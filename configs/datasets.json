@@ -1,0 +1,79 @@
+{
+  "dblp": {
+    "url": "https://raw.githubusercontent.com/yueliu1999/Awesome-Deep-Graph-Clustering/main/dataset/dblp.zip",
+    "filename": "dblp.zip",
+    "format": "adgc",
+    "sha256": "5aef3f949f3475f1b238d31a92103af3aa9a82f990b4adee44115527260c74d3",
+    "nodes": 4057,
+    "features": 334,
+    "edges": 3528,
+    "classes": 4,
+    "paper_edges": 3528
+  },
+  "cite": {
+    "url": "https://drive.usercontent.google.com/download?id=1U4q84d_n57BquHhUvpLtDzGQ1wzPGF71&export=download&confirm=t",
+    "filename": "cite.zip",
+    "format": "adgc",
+    "sha256": "78d004ef05ee6dc01ffe09d5eff4f30425f3bc0a4f98632aabd89ededab0ea0d",
+    "nodes": 3327,
+    "features": 3703,
+    "edges": 4552,
+    "classes": 6,
+    "paper_edges": 4552
+  },
+  "acm": {
+    "url": "https://drive.usercontent.google.com/download?id=19j7zmQ-AMgzTX7yZoKzUK5wVxQwO5alx&export=download&confirm=t",
+    "filename": "acm.zip",
+    "format": "adgc",
+    "sha256": "48cb431fe6760de74aa801e26d0627026236107b7e90ac0781b43b26d778fb9b",
+    "nodes": 3025,
+    "features": 1870,
+    "edges": 13128,
+    "classes": 3,
+    "paper_edges": 13128
+  },
+  "amap": {
+    "url": "https://drive.usercontent.google.com/download?id=1qqLWPnBOPkFktHfGMrY9nu8hioyVZV31&export=download&confirm=t",
+    "filename": "amap.zip",
+    "format": "adgc",
+    "sha256": "19e19dee550b88fd51e9fee4347a7cd801b6fb5e44a76d82bedf58f9aac074ee",
+    "nodes": 7650,
+    "features": 745,
+    "edges": 119081,
+    "classes": 8,
+    "paper_edges": 119081
+  },
+  "pubmed": {
+    "url": "https://raw.githubusercontent.com/shchur/gnn-benchmark/master/data/npz/pubmed.npz",
+    "filename": "pubmed.npz",
+    "format": "gnn-benchmark",
+    "sha256": "94c7448837e36aaaf55070bc5d098d7b79d2a49a28b52b5060151a73f04b67a0",
+    "nodes": 19717,
+    "features": 500,
+    "edges": 44324,
+    "classes": 3,
+    "paper_edges": 44325
+  },
+  "corafull": {
+    "url": "https://drive.usercontent.google.com/download?id=1XLqs084J3xgWW9jtbBXJOmmY84goT1CE&export=download&confirm=t",
+    "filename": "corafull.zip",
+    "format": "adgc",
+    "sha256": "01b04febc3f1eb0efc6f910bd51fcdff1d0688c58f3e1fc81481a82c7af087e1",
+    "nodes": 19793,
+    "features": 8710,
+    "edges": 63421,
+    "classes": 70,
+    "paper_edges": 63421
+  },
+  "wiki": {
+    "url": "https://drive.usercontent.google.com/download?id=1EPhlbziZTQv19OsTrKrAJwsElbVPEbiV&export=download&confirm=t",
+    "filename": "wiki.zip",
+    "format": "wiki-attr",
+    "sha256": "73c80942e49854dd01eefc39b1c585c63e8093b4be131c83e062c9447769aef9",
+    "nodes": 2405,
+    "features": 4973,
+    "edges": 11596,
+    "classes": 17,
+    "paper_edges": null
+  }
+}
