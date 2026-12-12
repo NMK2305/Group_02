@@ -1,13 +1,10 @@
 # DCRN reproduction
 
-This project studies whether reducing correlations between nodes and between
-feature dimensions improves clustering on attributed graphs. We plan to
-implement the Dual Correlation Reduction Network (DCRN) in PyTorch and compare
-it with K-means, an autoencoder (AE), and the Deep Fusion Clustering Network
-(DFCN).
+This project investigates whether reducing correlations between nodes and
+between feature dimensions improves clustering on attributed graphs.
 
-**Status** — The repository contains the paper and a reproducible Python
-environment. Model code, experiments, public run links, and the report are pending.
+**Status** — The data pipeline downloads, verifies and prepares all six DCRN
+benchmarks and Wiki. The models, experiments, public runs and report are pending.
 
 ## Paper and scope
 
@@ -15,7 +12,9 @@ Yue Liu et al. [Deep Graph Clustering via Dual Correlation Reduction](paper/DCRN
 *Proceedings of the AAAI Conference on Artificial Intelligence*, 36(7),
 7603–7611, 2022.
 
-The core reproduction covers selected comparisons from Tables 3 and 4.
+Our target is to reproduce the full DCRN evaluation across all six datasets.
+We will distinguish baseline runs we perform from results quoted from the paper.
+Independently rerunning all 13 baselines is a stretch goal.
 The implementation will follow the paper and the
 [DFCN backbone description](https://arxiv.org/abs/2012.09600).
 The [authors' implementation](https://github.com/yueliu1999/DCRN) is reserved
@@ -44,14 +43,119 @@ uv lock
 uv export --locked --no-hashes --no-emit-project -o requirements.txt
 ```
 
+## Prepare the datasets
+
+Run these commands from the repository root. No W&B account is needed for data preparation.
+
+```sh
+uv run --locked python -m src.data dblp acm
+uv run --locked python -m src.data all
+uv run --locked python -m src.data all --offline
+```
+
+The first run downloads missing archives to `data/raw/` (about 34 MiB for all
+seven). Every load checks the archive SHA-256 against the
+[dataset registry](configs/datasets.json). The registry records the source URL,
+filename, complete digest, format and expected counts. The digest identifies
+the exact release used here. Keep the archives for offline runs.
+
+The loader verifies dimensions, feature values, label coverage, symmetry and
+edge counts. It caches validated sparse arrays under `data/processed/`, keyed
+by archive digest and preprocessing version. Dense NPY members are read in
+blocks. The pipeline never needs a dense in-memory adjacency for the full graph.
+
+- `--root PATH` places both directories under a different data root.
+- `--offline` requires the local archives and disables downloads.
+- `--refresh` rebuilds processed files from verified archives.
+- `--strict-paper` exits with a failure for differences from Table 2, including
+  the known PUBMED discrepancy. Wiki has no Table 2 entry.
+
+If a download fails its checksum, compare its source with the registered URL.
+Move a damaged local archive aside and retry. A Google Drive quota page or a
+changed upstream release can also cause a mismatch.
+
+### Verified dataset versions
+
+Edge counts use unique, undirected node pairs with self-loops excluded.
+The version column gives the first 12 hex digits of each archive SHA-256.
+
+| Dataset | Nodes | Features | Edges | Table 2 edges | Classes | Source | Version |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| DBLP | 4,057 | 334 | 3,528 | 3,528 | 4 | [ADGC][adgc] | `5aef3f949f34` |
+| CITE | 3,327 | 3,703 | 4,552 | 4,552 | 6 | [ADGC][adgc] | `78d004ef05ee` |
+| ACM | 3,025 | 1,870 | 13,128 | 13,128 | 3 | [ADGC][adgc] | `48cb431fe676` |
+| AMAP | 7,650 | 745 | 119,081 | 119,081 | 8 | [ADGC][adgc] | `19e19dee550b` |
+| PUBMED | 19,717 | 500 | 44,324 | 44,325 | 3 | [GNN benchmark][pubmed] | `94c7448837e3` |
+| CORAFULL | 19,793 | 8,710 | 63,421 | 63,421 | 70 | [ADGC][adgc] | `01b04febc3f1` |
+| Wiki | 2,405 | 4,973 | 11,596 | — | 17 | [Wiki attributed graph][wiki] | `73c80942e498` |
+
+[adgc]: https://github.com/yueliu1999/Awesome-Deep-Graph-Clustering/tree/main/dataset
+[pubmed]: https://github.com/shchur/gnn-benchmark/blob/master/data/npz/pubmed.npz
+[wiki]: https://drive.google.com/file/d/1EPhlbziZTQv19OsTrKrAJwsElbVPEbiV/view
+
+**PUBMED** — The ADGC archive yielded 50,699 unique non-loop pairs after
+symmetrizing its weighted adjacency. The sparse GNN benchmark and the
+[original LINQS citation data](https://linqs-data.soe.ucsc.edu/public/Pubmed-Diabetes.tgz)
+both yielded 44,324. We preserve these edges and emit a warning for the one-edge
+difference from the paper. The GNN benchmark labels match the ADGC row order.
+L1 normalization of the feature rows matches the ADGC values within `1e-6`.
+
+**Wiki** — The sparse attributed graph archive stores explicit node IDs and
+one-based labels. The loader aligns labels by ID and converts classes to 0–16.
+The sparse and ADGC archives both yield 11,596 unique undirected pairs under
+our counting rule. The ADGC catalog lists 8,261. Wiki is an additional dataset.
+
+### Notebook API
+
+```python
+from src.data import load_dataset, normalize_adjacency, preprocess_features
+
+graph = load_dataset("dblp")  # Download if missing, then validate and cache.
+x = graph.features
+a = graph.adjacency
+a_row = normalize_adjacency(a)
+a_sym = normalize_adjacency(a, mode="symmetric")
+y_eval = graph.labels  # Evaluation only
+```
+
+Features and adjacency are SciPy CSR matrices with float32 values. Node order
+and isolated nodes are preserved. Positive links in either direction become
+one binary edge. The stored adjacency has no self-loops. Normalization adds
+one loop per node before computing the degree matrix D. Use row normalization
+`D⁻¹(A + I)` for DCRN propagation and symmetric normalization
+`D⁻¹ᐟ²(A + I)D⁻¹ᐟ²` for DFCN or the input to graph diffusion. With
+`self_loops=False`, isolated rows remain zero.
+
+Features retain the source values apart from float32 conversion and the
+PUBMED scaling above. Optional `preprocess_features(x, row_normalize=True)`
+performs row-wise L1 normalization. Use
+`preprocess_features(x, n_components=128, seed=42)` for an optional centered
+PCA projection with a dense output. The papers do not specify a universal
+PCA dimension. Record any projection, normalization and seed in the run config.
+
+### Tests
+
+```sh
+# Synthetic fixtures only. No dataset downloads.
+uv run --locked python -m unittest discover -v
+
+# After preparing all seven archives at the default root, rebuild and reload each offline.
+DCRN_TEST_DATA=1 uv run --locked python -m unittest discover -v
+```
+
 ## Planned experiments
 
-| Notebook in `notebooks/` | Question | Data | Molab | W&B |
+| Notebook in `notebooks/` | Experiment | Data | Molab | W&B |
 | --- | --- | --- | --- | --- |
-| `01_main_experiments.py` | How does DCRN compare with K-means, AE and DFCN in Table 3? | DBLP, ACM | Pending | Pending |
-| `02_paper_ablation.py` | What does each combination of correlation reduction and propagation regularization contribute in Table 4? | DBLP, ACM | Pending | Pending |
-| `03_custom_ablation.py` | Does removing low-similarity edges outperform random removal at the same rate? | DBLP, ACM | Pending | Pending |
-| `04_new_dataset.py` | Do improvements transfer to a graph with 17 classes? | Wiki | Pending | Pending |
+| `01_main_experiments.py` | Table 3 performance comparison | All six | Pending | Pending |
+| `02_paper_ablation.py` | Table 4 correlation reduction and propagation regularization | All six | Pending | Pending |
+| `03_dual_reduction.py` | Figure 5 sample and feature correlation reduction | All six | Pending | Pending |
+| `04_readout_sensitivity.py` | Figure 6 sensitivity to the readout size K | All six | Pending | Pending |
+| `05_embedding_visualization.py` | Figure 4 t-SNE plots | DBLP, ACM | Pending | Pending |
+| `06_collapse_heatmaps.py` | Figure 1 node similarity heatmaps | ACM | Pending | Pending |
+| `07_memory.py` | GPU memory comparison with MVGRL | DBLP, CITE, ACM | Pending | Pending |
+| `08_custom_ablation.py` | Similarity-based vs random edge removal | DBLP, ACM | Pending | Pending |
+| `09_new_dataset.py` | Transfer to a graph with 17 classes | Wiki | Pending | Pending |
 
 The target is ten seeds per configuration. Report mean and standard deviation
 for accuracy (ACC), normalized mutual information (NMI), adjusted Rand index
@@ -64,17 +168,15 @@ The public Weights & Biases project link will be added with the first runs.
 Each run should record the dataset version, model, seed, configuration,
 commit, losses, and final metrics. Keep API keys out of version control.
 
-## Data and outputs
+## Repository layout
 
-The planned source for DBLP, ACM, and Wiki is the
-[benchmark dataset collection](https://github.com/yueliu1999/Awesome-Deep-Graph-Clustering#benchmark-datasets).
-The data loader and exact dataset versions are pending. Local downloads in
-`data/` and model weights in `checkpoints/` are ignored by Git.
+Local downloads, processed caches and model weights under `data/` and
+`checkpoints/` are ignored by Git.
 
 | Path | Purpose |
 | --- | --- |
 | `src/` and `src/models/` | Shared data, evaluation, training, and model code |
-| `configs/` | Dataset and experiment settings |
+| `configs/` | Pinned dataset registry and experiment settings |
 | `tests/` | Checks for preprocessing, metrics, losses, and models |
 | `notebooks/` | One marimo notebook per experiment |
 | `results/` | Tables, figures, and run summaries |
