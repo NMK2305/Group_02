@@ -1,0 +1,46 @@
+# Python and local environments
+__pycache__/
+*.py[cod]
+.venv/
+.uv-cache/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+build/
+dist/
+*.egg-info/
+
+# Credentials and local settings
+.env
+.env.*
+!.env.example
+.netrc
+.DS_Store
+
+# Notebook state and experiment logs
+__marimo__/
+.marimo/
+wandb/
+runs/
+*.log
+
+# Downloaded datasets and model weights
+/data/
+/checkpoints/
+*.ckpt
+*.pt
+*.pth
+*.safetensors
+
+# LaTeX build files (keep the final Report.pdf at the repository root)
+/report/build/
+/report/*.pdf
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.out
+*.synctex.gz
+*.toc
