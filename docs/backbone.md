@@ -147,3 +147,98 @@ comparison, check feature preprocessing, latent scale, the inner-product
 decoder convention and the relative sizes of the loss terms. The tests
 compare equations and gradients against explicit calculations and replay
 a saved initialization. They do not establish reproduction of the paper scores.
+
+## Fine-tuning diagnostics
+
+We tested whether the drop in DBLP accuracy came from K-means, the clustering
+objective or the optimization schedule. We kept the original DFCN defaults.
+These experiments are exploratory and do not count as the final DCRN runs.
+
+### Repeat the pilot
+
+From the repository root, use the [marimo notebook](../notebooks/00_dfcn_gpu_diagnostics.py)
+or the command line. The [plan](../configs/dfcn_diagnostics.json) specifies
+learning rates, variants and observation epochs. Rates for additional graphs
+are provisional. Run the small check before committing GPU time.
+
+```sh
+uv run --locked python -m scripts.diagnose_dfcn --smoke --variants A F
+uv run --locked python -m scripts.diagnose_dfcn --seeds 0 --wandb offline --csv results/dfcn_diagnostics/initial.csv
+uv run --locked python -m scripts.diagnose_dfcn --seeds 1 2 --variants A F --wandb offline --csv results/dfcn_diagnostics/repeats.csv
+```
+
+- Each training seed starts with one raw-feature checkpoint, using 30 epochs
+  per branch and 100 joint epochs with batches of 256. Each variant reloads
+  those weights. Unit guidance reinitializes centers with K-means on unit
+  vectors and normalizes both vectors and centers for Student-t assignments.
+  It leaves reconstruction inputs unchanged.
+- Each fit lasts 200 epochs. The runner stores embeddings at epochs 0, 1, 5,
+  25, 100 and 200. It uses labels only after the fit to evaluate K-means
+  with the training seed and 20 initializations. Every snapshot gets two
+  evaluations using raw and row-normalized (L2) embeddings. B is the L2
+  evaluation of A. Only epoch 200 enters final pilot comparisons.
+- For the first batch following each snapshot except the last, we measure
+  gradient norms of reconstruction and weighted KL separately on the two
+  encoders and fusion parameters. Centers and decoders are excluded.
+- For a CUDA host, open the notebook, check the detected GPU, then choose
+  **smoke**, DBLP, A and F, seed 0. After checking the results, change the
+  graph and select **pilot** for the full schedule. For PUBMED or CORAFULL,
+  check one minibatch variant first. Full-graph targets and embedding
+  snapshots still require all nodes. G and I also backpropagate through the
+  entire graph. The CLI accepts `--device cuda --dataset pubmed`.
+- Smoke checks use one epoch per stage and two K-means initializations.
+  Outputs are separate from the pilot. Per-trial JSON files contain the
+  configuration, data and checkpoint digests, environment, metrics and
+  losses under `results/dfcn_diagnostics/{smoke,pilot}/<graph>/seed-<n>/`.
+  Repeating a variant replaces its local JSON. Use `--output` for a new
+  directory or download the JSON and CSV in the notebook.
+- Data downloads are automatic unless the CLI receives `--offline`. W&B
+  logging defaults to disabled. Offline logging writes to local `wandb/`.
+  Online logging uses the authenticated account and the project
+  `dcrn-reproduction` by default. Each completed variant has one run.
+  The notebook can also be checked headlessly with
+  `uv run --locked marimo export html notebooks/00_dfcn_gpu_diagnostics.py -o /tmp/dfcn.html -f -- --smoke true`.
+
+### DBLP results
+
+The [72 recorded observations](../results/summaries/dfcn_dblp_pilot.csv)
+cover 12 CPU trials with Python 3.11.14, PyTorch 2.15.0 and scikit-learn
+1.9.1. We recorded the completed trials in W&B offline. The CSV stores
+fractions. The tables below use percentages.
+
+| Seed 0 variant | Change from A | Raw ACC | L2 ACC |
+| --- | --- | ---: | ---: |
+| A / B | Original training, both evaluations | 31.08 | 35.89 |
+| C | Unit guidance | 38.28 | 43.65 |
+| D | Average only KL over batch nodes | 34.80 | 36.97 |
+| E | Refresh target every five epochs | 32.17 | 35.86 |
+| F | Continue reconstruction with KL disabled | 38.92 | 73.90 |
+| G | C with full-graph fine-tuning | 49.20 | 68.79 |
+| H | C with batch-mean KL | 43.73 | 52.65 |
+| I | H with full-graph fine-tuning | 40.84 | 64.28 |
+
+On the shared seed 0 checkpoint, initial raw ACC was 30.07% and initial L2
+ACC ranged from 72.71% to 72.76% across repeated evaluations. Under A, L2
+ACC fell to 58.22% by epoch 5 and 35.54% by epoch 25. The first weighted KL
+gradient was 996 times the reconstruction gradient. D reduced that ratio to
+3.89 but recovered only 1.08 percentage points in final L2 ACC. The initial
+gradient ratio alone is a poor predictor of final quality. G and I alter
+both graph context and the number of optimizer steps per epoch (16 to 1).
+
+We repeated A and F with two additional training seeds after inspecting seed
+0. The following means and population standard deviations cover seeds 0–2.
+
+| Training and readout | ACC | NMI | ARI | Macro F1 |
+| --- | ---: | ---: | ---: | ---: |
+| A, raw | 32.69 ± 1.24 | 5.93 ± 0.67 | 5.93 ± 0.83 | 27.06 ± 1.18 |
+| A, L2 | 37.19 ± 1.09 | 7.40 ± 0.55 | 6.74 ± 1.37 | 36.34 ± 1.25 |
+| F, raw | 36.49 ± 3.54 | 8.54 ± 4.83 | 3.82 ± 2.02 | 32.36 ± 4.01 |
+| F, L2 | 74.76 ± 1.62 | 41.32 ± 1.93 | 45.09 ± 2.75 | 74.38 ± 1.57 |
+
+F preserved useful directions on all three seeds, but its raw ACC stayed
+low. This points to two issues in our implementation. K-means is sensitive
+to vector length, and the current KL training step degrades directional
+separation. F omits the clustering loss and cannot stand in for the published
+DFCN baseline. A useful next check is to compare the frozen full-graph target
+with the assignments actually seen on each induced subgraph, holding the
+number of optimizer updates fixed.

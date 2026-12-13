@@ -1,6 +1,6 @@
 """Label-free DFCN training and reusable pretraining checkpoints."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass
 from math import isfinite
 from pathlib import Path
@@ -9,6 +9,7 @@ import numpy as np
 import torch
 from scipy import sparse
 from sklearn.cluster import KMeans
+from sklearn.preprocessing import normalize
 from torch import Tensor
 from torch.nn import functional as F
 
@@ -37,8 +38,12 @@ class TrainConfig:
     n_init: int = 20
     mean_losses: bool = False
     batch_size: int | None = None
+    unit_guidance: bool = False
+    kl_reduction: str | None = None
 
     def __post_init__(self):
+        if self.kl_reduction not in (None, "sum", "batchmean"):
+            raise ValueError("kl_reduction must be sum, batchmean or None")
         if (
             self.pretrain_epochs < 0
             or self.joint_epochs < 0
@@ -199,42 +204,80 @@ def pretrain(
             losses.append(_step(loss, joint_opt))
         history["joint"].append(float(np.mean(losses)))
 
-    z = _embedding(model, x, adj)
-    init = KMeans(n_clusters=n_clusters, n_init=config.n_init, random_state=seed)
-    init.fit(z)
-    with torch.no_grad():
-        model.centers.copy_(torch.as_tensor(init.cluster_centers_))
+    initialize_centers(model, x, adj, config, seed=seed)
     return history
 
 
-def fine_tune(
+@torch.no_grad()
+def initialize_centers(
     model: DFCN, x: Tensor, adj: Tensor, config: TrainConfig, *, seed: int
+) -> None:
+    """Set centers from the full fused embedding in the selected guidance geometry."""
+    z = _embedding(model, x, adj)
+    if config.unit_guidance:
+        z = normalize(z)
+    n_clusters = model.centers.size(0)
+    init = KMeans(n_clusters=n_clusters, n_init=config.n_init, random_state=seed)
+    init.fit(z)
+    model.centers.copy_(torch.as_tensor(init.cluster_centers_))
+
+
+def fine_tune(
+    model: DFCN,
+    x: Tensor,
+    adj: Tensor,
+    config: TrainConfig,
+    *,
+    seed: int,
+    probe: Callable[[int, Tensor, Tensor], None] | None = None,
 ) -> dict[str, list[float]]:
     """Optimize pretrained DFCN, refreshing frozen targets every T epochs.
 
     Compute targets over all nodes to retain global cluster frequencies.
-    Return epoch means of total loss and both unweighted terms.
+    Return epoch means of total loss and both unweighted terms. An optional
+    probe sees the zero-based epoch and first batch's reconstruction and
+    weighted KL before the update. It must preserve the computation graph.
     """
     model.train()
     generator = torch.Generator().manual_seed(seed + 1)
     optimizer = torch.optim.Adam(model.parameters(), lr=config.lr)
     history = {"finetune": [], "reconstruction": [], "kl": []}
+    mean_kl = (
+        config.mean_losses
+        if config.kl_reduction is None
+        else config.kl_reduction == "batchmean"
+    )
     target = None
     for epoch in range(config.finetune_epochs):
         refresh = epoch % config.target_interval == 0
         losses = []
         for ids, xb, ab in _batches(x, adj, config.batch_size, generator):
             output = model(xb, ab)
-            if refresh:
+            if refresh and config.kl_weight:
                 # Refresh once before the first optimizer step of this epoch.
                 with torch.no_grad():
                     z = output.z if len(xb) == len(x) else model.encode(x, adj).z
-                    target = target_distribution(soft_assignments(z, model.centers))
+                    target = target_distribution(
+                        soft_assignments(
+                            z, model.centers, unit_vectors=config.unit_guidance
+                        )
+                    )
                 refresh = False
-            assert target is not None
             rec = _reconstruction(output, xb, ab, config)
-            kl = triplet_kl(output, model.centers, target[ids], mean=config.mean_losses)
-            total = _step(rec + config.kl_weight * kl, optimizer)
+            kl = rec.new_zeros(())
+            if config.kl_weight:
+                assert target is not None
+                kl = triplet_kl(
+                    output,
+                    model.centers,
+                    target[ids],
+                    mean=mean_kl,
+                    unit_vectors=config.unit_guidance,
+                )
+            weighted_kl = config.kl_weight * kl
+            if probe is not None and not losses:
+                probe(epoch, rec, weighted_kl)
+            total = _step(rec + weighted_kl, optimizer)
             losses.append((total, rec.item(), kl.item()))
         for key, value in zip(
             ("finetune", "reconstruction", "kl"), np.mean(losses, axis=0), strict=True

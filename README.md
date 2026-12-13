@@ -6,8 +6,10 @@ between feature dimensions improves clustering on attributed graphs.
 **Status** — The data pipeline downloads, verifies and prepares all six DCRN
 benchmarks and Wiki. The shared evaluation module scores predictions, summarizes
 seeds and compares means with the paper. The [DFCN backbone](docs/backbone.md)
-supports pretraining, checkpoint reuse and single-view fine-tuning. DCRN-specific
-components, experiment notebooks, public runs and the report are pending.
+supports pretraining, checkpoint reuse and single-view fine-tuning. We have
+[DBLP diagnostic results](docs/backbone.md#fine-tuning-diagnostics) and a
+separate GPU notebook. The two-view DCRN experiments, public runs and report
+are pending.
 
 ## Paper and scope
 
@@ -216,6 +218,22 @@ uv run --locked python -m unittest discover -v
 # Rebuild and reload all seven local archives offline and score K-means on DBLP.
 DCRN_TEST_DATA=1 uv run --locked python -m unittest discover -v
 ```
+
+## DFCN diagnostics
+
+Open the [marimo notebook](notebooks/00_dfcn_gpu_diagnostics.py) on a machine
+with the repository and dependencies. It selects CUDA when available. Start
+with the DBLP smoke check before choosing larger datasets. The notebook
+trains only when you click **Run selected trials**.
+
+```sh
+uv run --locked marimo edit notebooks/00_dfcn_gpu_diagnostics.py
+```
+
+For the same check from a terminal, run
+`uv run --locked python -m scripts.diagnose_dfcn --smoke --variants A F`.
+The [diagnostics guide](docs/backbone.md#fine-tuning-diagnostics) gives
+the full schedules, tracking options and interpretation.
 
 ## Planned experiments
 

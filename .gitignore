@@ -23,6 +23,7 @@ __marimo__/
 .marimo/
 wandb/
 runs/
+/results/dfcn_diagnostics/
 *.log
 
 # Downloaded datasets and model weights
