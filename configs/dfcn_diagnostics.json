@@ -16,6 +16,12 @@
   },
   "epochs": 200,
   "observe_after": [0, 1, 5, 25, 100],
+  "center_variants": {
+    "A": {"unit_init": false, "unit_guidance": false},
+    "J": {"unit_init": true, "unit_guidance": false},
+    "K": {"unit_init": false, "unit_guidance": true},
+    "C": {"unit_init": true, "unit_guidance": true}
+  },
   "variants": {
     "A": {},
     "C": {"unit_guidance": true},

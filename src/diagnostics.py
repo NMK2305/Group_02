@@ -15,7 +15,9 @@ from sklearn.preprocessing import normalize
 
 from .data import DATASETS, load_dataset
 from .data.download import PROJECT, atomic_output
-from .evaluate import evaluate_embeddings
+from .evaluate import aggregate_results, evaluate_embeddings
+from .losses import soft_assignments, target_distribution
+from .metrics import evaluate_clustering
 from .train import (
     TrainConfig,
     fine_tune,
@@ -27,6 +29,12 @@ from .train import (
 
 PLAN = json.loads((PROJECT / "configs/dfcn_diagnostics.json").read_text())
 DEFAULT_OUTPUT = PROJECT / "results" / "dfcn_diagnostics"
+CENTER_METRICS = (
+    "target_acc",
+    "target_confidence",
+    "igae_largest_share",
+    "center_norm",
+)
 
 
 def _digest(path: Path) -> str:
@@ -70,9 +78,23 @@ def _grad_norm(loss, params):
     return torch.stack([g.norm() for g in grads]).norm().item()
 
 
-def _trial(model, x, adj, config, seed, observations):
+def _center_snapshot(encoded, centers, unit_guidance):
+    """Record full-graph assignment diagnostics without accessing class labels."""
+    q = soft_assignments(encoded.z, centers, unit_vectors=unit_guidance)
+    p = target_distribution(q)
+    graph_q = soft_assignments(encoded.z_igae, centers, unit_vectors=unit_guidance)
+    counts = torch.bincount(graph_q.argmax(1).cpu(), minlength=len(centers))
+    return {
+        "target_ids": p.argmax(1).cpu().numpy(),
+        "target_confidence": p.amax(1).mean().item(),
+        "igae_largest_share": counts.max().item() / len(graph_q),
+        "center_norm": centers.norm(dim=1).mean().item(),
+    }
+
+
+def _trial(model, x, adj, config, seed, observations, *, center_stats=None):
     """Run the fixed schedule without labels, capturing predeclared diagnostic snapshots."""
-    if config.unit_guidance:
+    if config.normalize_initialization:
         initialize_centers(model, x, adj, config, seed=seed)
     shared = [
         p
@@ -83,7 +105,12 @@ def _trial(model, x, adj, config, seed, observations):
 
     @torch.no_grad()
     def snapshot(epoch):
-        embeddings[epoch] = model.encode(x, adj).z.detach().cpu().numpy().copy()
+        encoded = model.encode(x, adj)
+        embeddings[epoch] = encoded.z.cpu().numpy().copy()
+        if center_stats is not None:
+            center_stats[epoch] = _center_snapshot(
+                encoded, model.centers, config.unit_guidance
+            )
 
     def probe(epoch, rec, weighted_kl):
         if epoch in observations:
@@ -118,22 +145,26 @@ def run_diagnostics(
     output=DEFAULT_OUTPUT,
     smoke=False,
     offline=False,
+    center_study=False,
 ):
     """Yield one JSON-compatible result per requested training variant.
 
     All variants for a dataset and seed load the same raw-feature checkpoint.
     Smoke runs use a separate path and one epoch per stage. The CLI and
     notebook both use this entry point. B is A's L2 readout, not another fit.
+    Set center_study to compare center initialization and Student-t geometry
+    independently. These trials use separate output paths and W&B groups.
     """
     dataset = dataset.lower()
     if not 0 <= seed < 2**32:
         raise ValueError("The seed must be an unsigned 32-bit integer")
     spec = DATASETS[dataset]
-    selected = (
-        list(PLAN["variants"]) if variants is None else list(dict.fromkeys(variants))
-    )
-    if not selected or set(selected) - PLAN["variants"].keys():
-        raise ValueError(f"Choose variants from {list(PLAN['variants'])}")
+    options = PLAN["center_variants" if center_study else "variants"]
+    selected = list(options) if variants is None else list(dict.fromkeys(variants))
+    if not selected or set(selected) - options.keys():
+        raise ValueError(f"Choose variants from {list(options)}")
+    if center_study:
+        output = Path(output) / "centers"
     graph = load_dataset(dataset, offline=offline)
     base = TrainConfig(
         **PLAN["pretrain"], lr=PLAN["learning_rates"][dataset], finetune_epochs=0
@@ -152,27 +183,41 @@ def run_diagnostics(
         "checkpoint_sha256": _digest(checkpoint),
         "architecture": architecture,
         "device": device,
+        "torch_threads": torch.get_num_threads(),
         "mode": tag,
         "torch": str(torch.__version__),
         "sklearn": sklearn.__version__,
         "python": platform.python_version(),
         "pretrain": asdict(base),
     }
+    if center_study:
+        metadata["study"] = "centers"
     x, adj = graph_tensors(graph.features, graph.adjacency, device=device)
     for variant in selected:
         config = replace(
             base,
             finetune_epochs=1 if smoke else PLAN["epochs"],
-            **PLAN["variants"][variant],
+            **options[variant],
         )
         model = load_pretrained(checkpoint, device=device)
+        center_stats = {} if center_study else None
         snapshots, gradients, losses = _trial(
-            model, x, adj, config, seed, PLAN["observe_after"]
+            model,
+            x,
+            adj,
+            config,
+            seed,
+            PLAN["observe_after"],
+            center_stats=center_stats,
         )
         scores = {
             str(epoch): _scores(z, graph, seed, config.n_init)
             for epoch, z in snapshots.items()
         }
+        if center_stats is not None:
+            for epoch, stats in center_stats.items():
+                target = evaluate_clustering(graph.labels, stats.pop("target_ids"))
+                scores[str(epoch)].update(stats, target_acc=target["acc"])
         result = {
             **metadata,
             "variant": variant,
@@ -198,6 +243,11 @@ def comparison_row(result):
         "seed": result["seed"],
         "variant": result["variant"],
         "initial L2 ACC": round(100 * scores["0"]["l2"]["acc"], 2),
+        **(
+            {"initial target ACC": round(100 * scores["0"]["target_acc"], 2)}
+            if "target_acc" in scores["0"]
+            else {}
+        ),
         "raw ACC": round(100 * end["raw"]["acc"], 2),
         **{
             f"L2 {key.upper()}": round(100 * value, 2)
@@ -207,6 +257,63 @@ def comparison_row(result):
         if rec
         else None,
     }
+
+
+def center_summary(trials):
+    """Summarize complete pairs of center trials as final percentage means and SDs.
+
+    Require each seed to have all four variants from the same checkpoint.
+    Compare the raw readout by default and include the L2 readout separately.
+    """
+    variants = PLAN["center_variants"]
+    groups = {code: [] for code in variants}
+    checkpoints = {}
+    common = None
+    for trial in trials:
+        seed, code = trial["seed"], trial["variant"]
+        if trial.get("study") != "centers" or code not in variants:
+            raise ValueError("Expected center-study trials")
+        config = trial["config"].copy()
+        if any(config.pop(k) != v for k, v in variants[code].items()):
+            raise ValueError("Incorrect center settings for variant")
+        settings = (
+            trial["dataset"],
+            trial["dataset_sha256"],
+            trial["architecture"],
+            trial["mode"],
+            trial["device"],
+            trial["torch_threads"],
+            config,
+        )
+        if common is not None and settings != common:
+            raise ValueError("Center trials have different data or training settings")
+        common = settings
+        digest = trial["checkpoint_sha256"]
+        if checkpoints.setdefault(seed, digest) != digest:
+            raise ValueError(f"Different checkpoints for seed {seed}")
+        groups[code].append(trial)
+    rows = []
+    for code, group in groups.items():
+        for readout in ("raw", "l2"):
+            values = [
+                {
+                    "seed": t["seed"],
+                    **t["scores"][str(t["config"]["finetune_epochs"])][readout],
+                }
+                for t in group
+            ]
+            summary = aggregate_results(values, expected_seeds=checkpoints)
+            row = {
+                "variant": code,
+                **variants[code],
+                "readout": readout,
+                "seeds": len(group),
+            }
+            for metric, stats in summary.items():
+                for stat in ("mean", "std"):
+                    row[f"{metric}_{stat}_pct"] = round(100 * stats[stat], 2)
+            rows.append(row)
+    return rows
 
 
 def summary_csv(results):
@@ -234,6 +341,13 @@ def summary_csv(results):
                 rec_grad=gradients.get("reconstruction"),
                 weighted_kl_grad=gradients.get("weighted_kl"),
             )
+            if trial.get("study") == "centers":
+                row.update(
+                    unit_init=trial["config"]["unit_init"],
+                    unit_guidance=trial["config"]["unit_guidance"],
+                    wandb_id=trial.get("wandb_id"),
+                    **{key: scores[key] for key in CENTER_METRICS},
+                )
             for kind in ("raw", "l2"):
                 row.update({f"{kind}_{k}": v for k, v in scores[kind].items()})
             if writer is None:
@@ -246,17 +360,18 @@ def summary_csv(results):
 
 
 def log_diagnostic(result, *, mode="offline", project="dcrn-reproduction"):
-    """Track one completed trial and its epoch trajectories, offline by default."""
+    """Track a trial's losses and scores and return the W&B run ID, offline by default."""
     import wandb
 
     config = {
         k: v for k, v in result.items() if k not in ("scores", "gradients", "losses")
     }
     name = f"dfcn-{result['mode']}-{result['dataset']}-{result['variant']}-seed{result['seed']}"
+    is_center_study = result.get("study") == "centers"
     with wandb.init(
         project=project,
-        group="dfcn-diagnostics",
-        name=name,
+        group="dfcn-centers" if is_center_study else "dfcn-diagnostics",
+        name="centers-" + name if is_center_study else name,
         mode=mode,
         config=config,
         save_code=False,
@@ -272,6 +387,9 @@ def log_diagnostic(result, *, mode="offline", project="dcrn-reproduction"):
                 for kind in ("raw", "l2"):
                     record.update({f"{kind}/{k}": v for k, v in scores[kind].items()})
                 record.update({k: scores[k] for k in ("norm_mean", "norm_std")})
+                if is_center_study:
+                    record.update({f"centers/{k}": scores[k] for k in CENTER_METRICS})
             for k, v in result["gradients"].get(str(epoch), {}).items():
                 record[f"gradient/{k}"] = v
             run.log(record, step=epoch)
+        return run.id

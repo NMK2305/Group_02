@@ -42,6 +42,12 @@ class TrainConfig:
     kl_reduction: str | None = None
     independent_adjacency_weight: float | None = None
     joint_adjacency_weight: float | None = None
+    unit_init: bool | None = None
+
+    @property
+    def normalize_initialization(self) -> bool:
+        """Inherit guidance geometry for older configs unless explicitly overridden."""
+        return self.unit_guidance if self.unit_init is None else self.unit_init
 
     def __post_init__(self):
         if self.kl_reduction not in (None, "sum", "batchmean"):
@@ -239,9 +245,9 @@ def pretrain(
 def initialize_centers(
     model: DFCN, x: Tensor, adj: Tensor, config: TrainConfig, *, seed: int
 ) -> None:
-    """Set centers from the full fused embedding in the selected guidance geometry."""
+    """Fit centers to raw or row-normalized fused vectors independently of guidance."""
     z = _embedding(model, x, adj)
-    if config.unit_guidance:
+    if config.normalize_initialization:
         z = normalize(z)
     n_clusters = model.centers.size(0)
     init = KMeans(n_clusters=n_clusters, n_init=config.n_init, random_state=seed)

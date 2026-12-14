@@ -241,6 +241,13 @@ This notebook retrains from scratch to show how the attribute and graph
 encoders change during separate training, joint reconstruction and optional
 KL fine-tuning. It supports CPU and CUDA and uses the same dataset registry.
 
+The [center initialization study](docs/backbone.md#initialization-and-student-t-assignments)
+separates K-means initialization from the Student-t assignment rule on
+the same checkpoints. Open it with
+`uv run --locked marimo edit notebooks/00_center_initialization.py`.
+See the [paired results](results/summaries/dfcn_centers_summary.csv)
+and [per-seed observations with offline W&B run IDs](results/summaries/dfcn_centers.csv).
+
 ## Planned experiments
 
 | Notebook in `notebooks/` | Experiment | Data | Molab | W&B |

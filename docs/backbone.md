@@ -358,3 +358,82 @@ during joint training while L2 readout of the fused vectors rose from
 preserves information in vector directions up to the start of KL guidance.
 A useful next control would vary center initialization alone, separately
 from changing the geometry of all Student-t assignments as in variant C.
+
+## Initialization and Student-t assignments
+
+The [center study notebook](../notebooks/00_center_initialization.py) crosses
+two decisions that the first pilot changed together. The primary outcome
+is K-means accuracy on raw fused vectors after epoch 200. We also score
+L2-normalized output rows from the same weights. All trials use the original
+raw input features, ReLU graph layers and the triplet KL loss with weight 10.
+
+| Trial | Input to initial K-means | Student-t comparison |
+| --- | --- | --- |
+| A | Raw fused vectors | Raw embeddings and centers |
+| J | Row-normalized fused vectors | Raw embeddings and centers |
+| K | Raw fused vectors | Unit embeddings and centers |
+| C | Row-normalized fused vectors | Unit embeddings and centers |
+
+For J and C, K-means returns the centroids of unit-length observations. The
+centroids themselves need not have unit length. K and C normalize both
+arguments inside the Student-t kernel, including the full-graph target
+refresh and all three branches during training. Center parameters remain
+trainable. The previous `unit_guidance` behavior is preserved when
+`unit_init` is unspecified.
+
+For each seed, A and K reuse the stored raw centers. J and C refit centers
+on the same pretrained embeddings with the same K-means seed. Repeat with
+
+```sh
+OMP_NUM_THREADS=1 uv run --locked python -m scripts.diagnose_dfcn --center-study \
+  --dataset dblp --seeds 0 1 2 --threads 1 --wandb offline \
+  --csv results/dfcn_diagnostics/centers/repeat.csv
+```
+
+Add `--smoke` for one epoch per stage. Each JSON in
+`results/dfcn_diagnostics/centers/{smoke,pilot}/dblp/seed-<n>/` includes
+losses for every epoch and six snapshots for the full run. To keep earlier
+local files, use a separate `--output` directory on repeat runs. The W&B
+group is `dfcn-centers`. Offline run IDs in the CSV identify the local logs.
+The raw and normalized metrics are stored as fractions.
+
+At each snapshot we recompute the full-graph target from the current
+weights. Target ACC uses the row winners and Hungarian matching after
+training. Confidence is the mean of the largest probability in each target
+row. The IGAE share is the fraction of graph vectors favoring the most
+popular center. Center norm measures the underlying parameters before
+any normalization in the kernel. The last snapshot has no gradient
+measurement because no further update follows it.
+
+### DBLP center study results
+
+The [observation log](../results/summaries/dfcn_centers.csv) contains 72
+snapshots from 12 CPU runs with one PyTorch thread each. Each seed (0–2)
+used a single verified checkpoint across all four variants. The
+[final summary](../results/summaries/dfcn_centers_summary.csv) gives means
+and population standard deviations in percent for both K-means readouts.
+All 12 W&B runs are offline.
+
+| Trial | Initial target ACC | Epoch 200 raw ACC | Epoch 200 L2 ACC | Raw NMI | Raw ARI | Raw macro F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 30.96 | 32.69 ± 1.24 | 37.18 ± 1.11 | 5.93 | 5.93 | 27.06 |
+| J | 73.00 | 48.39 ± 6.68 | 54.94 ± 5.64 | 25.32 | 20.67 | 45.83 |
+| K | 45.10 | 40.23 ± 2.34 | 41.61 ± 3.51 | 10.43 | 9.49 | 36.35 |
+| C | 74.43 | 44.58 ± 6.47 | 55.13 ± 8.42 | 22.41 | 17.37 | 39.37 |
+
+With raw Student-t assignments, changing initialization alone (J minus A)
+improved final raw ACC by 14.79, 24.65 and 7.64 percentage points in seed
+order. The mean gain from unrounded results was 15.69 points. With unit
+assignments the corresponding mean gain (C minus K) was 4.35 points,
+including a decline on seed 0. The effects depend on each other. Three seeds
+on one graph are too few to generalize this ranking.
+
+The targets improved at first, then lost accuracy even as they grew more
+confident. From epoch 5 to 200, J's mean target ACC fell from 77.04% to
+53.64% while mean confidence rose from 35.18% to 49.83%. Over the same
+interval J's L2 readout fell from 77.05% to 54.94% and C's fell from
+77.29% to 55.13%. The intermediate measurements help locate the decline.
+They cannot justify picking an epoch by its label score. A useful follow-up
+would keep J fixed and compare a frozen initial target with periodic target
+refreshes at equal update counts to test whether refreshed targets amplify
+early errors.
