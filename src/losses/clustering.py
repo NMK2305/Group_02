@@ -47,3 +47,9 @@ def triplet_kl(
     mixture = (q + q_ae + q_igae) / 3
     log_q = mixture.clamp_min(torch.finfo(q.dtype).tiny).log()
     return F.kl_div(log_q, target.detach(), reduction="batchmean" if mean else "sum")
+
+
+def ae_consistency(z: Tensor, reference: Tensor, *, mean: bool = False) -> Tensor:
+    """Half squared distance to fixed unit AE rows, summed or averaged over nodes."""
+    drift = 0.5 * (F.normalize(z, dim=1) - reference.detach()).square().sum(dim=1)
+    return drift.mean() if mean else drift.sum()

@@ -6,10 +6,11 @@ between feature dimensions improves clustering on attributed graphs.
 **Status** — The data pipeline downloads, verifies and prepares all six DCRN
 benchmarks and Wiki. The shared evaluation module scores predictions, summarizes
 seeds and compares means with the paper. The [DFCN backbone](docs/backbone.md)
-supports pretraining, checkpoint reuse and single-view fine-tuning. We have
-[DBLP diagnostic results](docs/backbone.md#fine-tuning-diagnostics) and a
-separate GPU notebook. The two-view DCRN experiments, public runs and report
-are pending.
+supports pretraining, checkpoint reuse and single-view fine-tuning.
+The [experiment review](docs/backbone-results.md) covers DBLP, ACM, CITE
+and AMAP, including a readout for pretrained checkpoints. We also provide
+a separate GPU notebook. The two-view DCRN experiments, public runs and
+report are pending.
 
 ## Paper and scope
 
@@ -220,6 +221,38 @@ DCRN_TEST_DATA=1 uv run --locked python -m unittest discover -v
 ```
 
 ## DFCN diagnostics
+
+Start with the [results and readout comparison](docs/backbone-results.md).
+The new `ae_pca` readout combines graph-smoothed AE vectors and projected
+input features. It skips KL fine-tuning and leaves the DFCN defaults intact.
+The comparison includes a graph PCA control that needs no neural model.
+
+The [input preprocessing study](docs/backbone-preprocessing.md) compares
+PCA with and without neighbor averaging before training. On ACM, L2-normalized
+PCA inputs raised mean J4 accuracy from 65.79% to 88.57% on ten seeds.
+It also improved AMAP from 40.94% to 48.64%, but reduced DBLP from
+71.24% to 64.52%. See the
+[per-seed measurements](results/summaries/dfcn_preprocessing.csv) and
+[summary](results/summaries/dfcn_preprocessing_summary.csv).
+
+The [AMAP branch study](docs/amap-branches.md) traces both encoders,
+the learned mixture, local propagation and global attention. On ten new
+graph PCA seeds the joint checkpoint reached 75.70% ACC with
+`model.encode(x, adj, fusion_stage="mixed")` and 54.18% with full fusion.
+The standard forward pass still uses full fusion.
+
+The [AE consistency experiment](docs/backbone-results.md#ae-consistency-during-fine-tuning)
+measures whether preserving pretrained AE directions during J4 fine-tuning
+improves the original 20-dimensional fused embedding. The
+[paired scores](results/summaries/dfcn_consistency.csv) and
+[ten-seed summaries](results/summaries/dfcn_consistency_summary.csv)
+cover DBLP, ACM and AMAP. Raw ACC fell on all three graphs. L2 ACC
+improved on ACM and AMAP. The penalty defaults to zero.
+
+```sh
+# Use local datasets and reuse matching checkpoints, or pretrain if missing.
+uv run --locked python -m scripts.diagnose_readout --datasets dblp acm --seeds 0
+```
 
 Open the [marimo notebook](notebooks/00_dfcn_gpu_diagnostics.py) on a machine
 with the repository and dependencies. It selects CUDA when available. Start

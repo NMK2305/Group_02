@@ -15,6 +15,7 @@ from torch.nn import functional as F
 
 from .data import normalize_adjacency
 from .losses import (
+    ae_consistency,
     graph_losses,
     reconstruction_loss,
     soft_assignments,
@@ -43,6 +44,7 @@ class TrainConfig:
     independent_adjacency_weight: float | None = None
     joint_adjacency_weight: float | None = None
     unit_init: bool | None = None
+    ae_consistency_weight: float = 0.0
 
     @property
     def normalize_initialization(self) -> bool:
@@ -66,7 +68,7 @@ class TrainConfig:
             raise ValueError("target_interval and n_init must be positive")
         if not isfinite(self.lr) or self.lr <= 0:
             raise ValueError("lr must be finite and positive")
-        weights = [self.adjacency_weight, self.kl_weight]
+        weights = [self.adjacency_weight, self.kl_weight, self.ae_consistency_weight]
         for override in (
             self.independent_adjacency_weight,
             self.joint_adjacency_weight,
@@ -270,7 +272,9 @@ def fine_tune(
     """Optimize pretrained DFCN, refreshing frozen targets every T epochs.
 
     Compute targets over all nodes to retain global cluster frequencies.
-    Return epoch means of total loss and both unweighted terms. An optional
+    Return epoch means of total loss and the unweighted terms. With positive
+    ae_consistency_weight, preserve the initial attribute directions using
+    the same node reduction as KL. This reference never refreshes. An optional
     probe sees the zero-based epoch and first batch's reconstruction and
     weighted KL before the update. It must preserve the computation graph.
     on_target receives the zero-based epoch and a read-only full target at
@@ -280,6 +284,11 @@ def fine_tune(
     generator = torch.Generator().manual_seed(seed + 1)
     optimizer = torch.optim.Adam(model.parameters(), lr=config.lr)
     history = {"finetune": [], "reconstruction": [], "kl": []}
+    reference = None
+    if config.ae_consistency_weight and config.finetune_epochs:
+        with torch.no_grad():
+            reference = F.normalize(model.ae.encoder(x), dim=1)
+        history["ae_consistency"] = []
     mean_kl = (
         config.mean_losses
         if config.kl_reduction is None
@@ -319,11 +328,14 @@ def fine_tune(
             weighted_kl = config.kl_weight * kl
             if probe is not None and not losses:
                 probe(epoch, rec, weighted_kl)
-            total = _step(rec + weighted_kl, optimizer)
-            losses.append((total, rec.item(), kl.item()))
-        for key, value in zip(
-            ("finetune", "reconstruction", "kl"), np.mean(losses, axis=0), strict=True
-        ):
+            objective = rec + weighted_kl
+            terms = [rec.item(), kl.item()]
+            if reference is not None:
+                penalty = ae_consistency(output.z_ae, reference[ids], mean=mean_kl)
+                objective = objective + config.ae_consistency_weight * penalty
+                terms.append(penalty.item())
+            losses.append((_step(objective, optimizer), *terms))
+        for key, value in zip(history, np.mean(losses, axis=0), strict=True):
             history[key].append(float(value))
     return history
 

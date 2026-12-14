@@ -28,9 +28,18 @@ class Fusion(nn.Module):
         self.alpha = nn.Parameter(torch.tensor(0.5))
         self.beta = nn.Parameter(torch.tensor(0.0))
 
-    def forward(self, z_ae: Tensor, z_igae: Tensor, adj: Tensor) -> Tensor:
-        """Combine node-aligned embeddings using the supplied normalized graph."""
-        local = propagate(adj, self.alpha * z_ae + (1 - self.alpha) * z_igae)
+    def forward(
+        self, z_ae: Tensor, z_igae: Tensor, adj: Tensor, *, stage: str = "full"
+    ) -> Tensor:
+        """Return a branch mixture, its local propagation or the full residual."""
+        if stage not in ("mixed", "local", "full"):
+            raise ValueError("Fusion stage must be mixed, local or full")
+        mixed = self.alpha * z_ae + (1 - self.alpha) * z_igae
+        if stage == "mixed":
+            return mixed
+        local = propagate(adj, mixed)
+        if stage == "local":
+            return local
         if len(local) <= self.block_size:
             global_context = _attend(local, local)
         else:

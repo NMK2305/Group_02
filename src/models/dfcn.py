@@ -73,11 +73,18 @@ class DFCN(nn.Module):
         # K-means replaces the initial values after reconstruction pretraining.
         self.centers = nn.Parameter(torch.zeros(n_clusters, latent_dim))
 
-    def encode(self, x: Tensor, adj: Tensor) -> Embeddings:
-        """Encode one graph view without decoding or using labels."""
+    def encode(
+        self, x: Tensor, adj: Tensor, *, fusion_stage: str = "full"
+    ) -> Embeddings:
+        """Encode one graph view without decoding or using labels.
+
+        For diagnostic readouts, stop at the weighted branch mixture ("mixed")
+        or after propagation ("local"). Both skip the global attention step.
+        """
         z_ae = self.ae.encoder(x)
         z_igae = self.igae.encoder(x, adj)
-        return Embeddings(z_ae, z_igae, self.fusion(z_ae, z_igae, adj))
+        z = self.fusion(z_ae, z_igae, adj, stage=fusion_stage)
+        return Embeddings(z_ae, z_igae, z)
 
     def decode(self, embeddings: Embeddings, adj: Tensor) -> BackboneOutput:
         """Use the consensus embedding as the input to both decoders."""

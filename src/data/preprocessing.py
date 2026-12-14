@@ -75,3 +75,29 @@ def preprocess_features(
     if not 0 < n_components < min(x.shape):
         raise ValueError("ARPACK requires 0 < n_components < min(features.shape)")
     return PCA(n_components, svd_solver="arpack", random_state=seed).fit_transform(x)
+
+
+def graph_pca_features(
+    features: sparse.spmatrix,
+    adjacency: sparse.spmatrix,
+    *,
+    n_components: int = 20,
+    hops: int = 2,
+    seed: int = 42,
+) -> np.ndarray:
+    """Project L2-normalized attributes after full-graph neighbor averaging.
+
+    Use raw adjacency in feature row order. Each step includes a self-loop.
+    Zero steps gives the matched PCA control. Fit centered PCA to the whole
+    graph and return unit-length rows for both encoders or direct K-means.
+    """
+    if not isinstance(hops, int) or hops < 0:
+        raise ValueError("hops must be a nonnegative integer")
+    if adjacency.shape != (features.shape[0], features.shape[0]):
+        raise ValueError("Adjacency shape must match feature rows")
+    x = normalize(features)
+    if hops:
+        walk = normalize_adjacency(adjacency, mode="row")
+        for _ in range(hops):
+            x = walk @ x
+    return normalize(preprocess_features(x, n_components=n_components, seed=seed))
