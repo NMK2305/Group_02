@@ -15,7 +15,7 @@ from sklearn.preprocessing import normalize
 
 from .data import DATASETS, load_dataset
 from .data.download import PROJECT, atomic_output
-from .evaluate import aggregate_results, evaluate_embeddings
+from .evaluate import aggregate_results, compare_with_paper, evaluate_embeddings
 from .losses import soft_assignments, target_distribution
 from .metrics import evaluate_clustering
 from .train import (
@@ -333,7 +333,38 @@ def center_summary(trials):
 
 def refresh_summary(trials):
     """Validate actual target construction epochs and summarize all five J schedules."""
+    return _refresh_summary(list(trials), study_variants(refresh_study=True))
+
+
+def acm_summary(trials):
+    """Compare matched ACM J1/J4 fits and the fixed J4 epoch-100 snapshot.
+
+    Return percentages for both readouts, plus signed gaps in percentage
+    points and absolute relative errors against DCRN Table 3's DFCN column.
+    """
     trials = list(trials)
+    for trial in trials:
+        if (
+            trial["dataset"] != "acm"
+            or trial["mode"] != "pilot"
+            or trial["config"]["finetune_epochs"] != 200
+        ):
+            raise ValueError("Expected 200-epoch ACM pilot runs")
+        if "200" not in trial["scores"] or (
+            trial["variant"] == "J4" and "100" not in trial["scores"]
+        ):
+            raise ValueError("Missing fixed ACM observation")
+    variants = study_variants(refresh_study=True)
+    return _refresh_summary(
+        trials,
+        {code: variants[code] for code in ("J1", "J4")},
+        endpoints=[("J1", 200), ("J4", 200), ("J4", 100)],
+        reference={"acc": 90.90, "nmi": 69.40, "ari": 74.90, "macro_f1": 90.80},
+    )
+
+
+def _refresh_summary(trials, variants, **kwargs):
+    """Check target construction times before aggregating paired outcomes."""
     for trial in trials:
         epochs = trial["config"]["finetune_epochs"]
         interval = trial["config"]["target_interval"]
@@ -343,10 +374,10 @@ def refresh_summary(trials):
         for epoch, scores in trial["scores"].items():
             if scores["active_epoch"] != max(e for e in expected if e <= int(epoch)):
                 raise ValueError("Active target does not match the refresh schedule")
-    return _paired_summary(trials, "refresh", study_variants(refresh_study=True))
+    return _paired_summary(trials, "refresh", variants, **kwargs)
 
 
-def _paired_summary(trials, study, variants):
+def _paired_summary(trials, study, variants, *, endpoints=None, reference=None):
     """Require matched settings, checkpoints and complete seed coverage per variant."""
     groups = {code: [] for code in variants}
     checkpoints = {}
@@ -374,15 +405,15 @@ def _paired_summary(trials, study, variants):
         if checkpoints.setdefault(seed, digest) != digest:
             raise ValueError(f"Different checkpoints for seed {seed}")
         groups[code].append(trial)
+    if not checkpoints or any(not group for group in groups.values()):
+        raise ValueError("At least one paired seed is required for all variants")
     rows = []
-    for code, group in groups.items():
+    for code, epoch in endpoints or [(key, None) for key in groups]:
+        group = groups[code]
+        end = group[0]["config"]["finetune_epochs"] if epoch is None else epoch
         for readout in ("raw", "l2"):
             values = [
-                {
-                    "seed": t["seed"],
-                    **t["scores"][str(t["config"]["finetune_epochs"])][readout],
-                }
-                for t in group
+                {"seed": t["seed"], **t["scores"][str(end)][readout]} for t in group
             ]
             summary = aggregate_results(values, expected_seeds=checkpoints)
             row = {
@@ -393,10 +424,18 @@ def _paired_summary(trials, study, variants):
             }
             if study == "refresh":
                 row["target_interval"] = row["target_interval"] or "frozen"
-                row["target_builds"] = len(group[0]["refresh_epochs"])
+                row["target_builds"] = sum(e < end for e in group[0]["refresh_epochs"])
+            if epoch is not None:
+                row["epoch"] = epoch
             for metric, stats in summary.items():
                 for stat in ("mean", "std"):
                     row[f"{metric}_{stat}_pct"] = round(100 * stats[stat], 2)
+            if reference is not None:
+                for metric, comparison in compare_with_paper(
+                    summary, reference
+                ).items():
+                    for key in ("paper_pct", "gap_pp", "relative_error_pct"):
+                        row[f"{metric}_{key}"] = round(comparison[key], 2)
             rows.append(row)
     return rows
 

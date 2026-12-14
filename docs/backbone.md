@@ -609,3 +609,94 @@ The [400 checks](../results/summaries/dfcn_stopping_checks.csv) contain
 all inputs needed to replay the decisions per seed. We verified the exported
 decisions and matched the scores to ten local W&B runs in group
 `dfcn-stopping`, each with 200 history entries.
+
+## Transfer of the DBLP schedules to ACM
+
+We froze three endpoints after the DBLP experiments. J1 and J4 start
+from the same pretrained checkpoint within each seed. Comparing them
+at epoch 200 isolates the frequency of refreshing the clustering target.
+Comparing J4 at epochs 100 and 200 isolates the effect of continuing the
+same fit. This gives three outcomes per seed from two training runs.
+
+We used ACM's 3,025 nodes, all 1,870 input attributes and three centers.
+Seeds 0–9 each used a learning rate of 0.00005, batch size 256, 30 epochs
+of independent training and 100 epochs of joint pretraining. Initial centers
+came from K-means on normalized fused embeddings. Both fits used ordinary
+Student-t assignments, a KL weight of 10 and 200 fine-tuning epochs.
+Each run used one CPU thread. K-means used 20 initializations for each
+evaluation. Labels entered scoring only after training.
+
+J1 built 200 targets. J4 built four for the first 100 epochs and eight
+overall. The observation at epoch 100 captures weights after 100 epochs
+of updates. The logged active target there is the one for the upcoming
+update, so its creation does not count toward the short schedule.
+
+### Reproduce the comparison
+
+Open the [ACM notebook](../notebooks/00_acm_transfer.py) in **saved** mode
+for the committed results. **Smoke** checks the first epoch on one seed.
+**Pilot** runs all ten pairs. To reproduce the CPU run from the repository
+root and write a separate set of observations and summary files, run
+
+```bash
+OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 uv run --locked python -m scripts.diagnose_dfcn \
+  --dataset acm --refresh-study --variants J1 J4 --threads 1 \
+  --seeds 0 1 2 3 4 5 6 7 8 9 --wandb offline \
+  --output results/dfcn_diagnostics/repeat \
+  --csv results/dfcn_diagnostics/repeat/dfcn_acm.csv
+```
+
+The [observations](../results/summaries/dfcn_acm.csv) give fractional scores
+at epochs 0, 1, 5, 25, 100 and 200. The [summary](../results/summaries/dfcn_acm_summary.csv)
+gives percentages and population standard deviations across seeds. Raw
+K-means ACC is the primary outcome. The secondary L2 evaluation normalizes
+each fused vector before K-means. For each metric, the signed gap subtracts
+the DFCN mean in [DCRN Table 3](../paper/DCRN.pdf) from our mean. Absolute
+relative error divides the absolute gap by the paper mean and multiplies by
+100. Both use unrounded observations.
+
+### ACM findings
+
+The table compares the three planned endpoints on raw embeddings. Scores
+are percentages. The last column uses the published DFCN ACC as the denominator.
+
+| Schedule | ACC ± SD | NMI | ARI | Macro F1 | Relative ACC error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| J1 at 200 | 61.58 ± 4.31 | 39.85 | 36.21 | 58.63 | 32.25% |
+| J4 at 200 | 63.43 ± 7.69 | 31.56 | 31.26 | 61.31 | 30.22% |
+| J4 at 100 | 65.79 ± 8.92 | 34.07 | 34.62 | 64.48 | 27.63% |
+| Published DFCN | 90.90 ± 0.20 | 69.40 | 74.90 | 90.80 | — |
+
+**Refresh interval.** At epoch 200, J4 beat J1 on ACC for six seeds,
+tied once and lost three times. Its mean gain from unrounded scores was
+1.84 percentage points.
+Mean NMI and ARI fell by 8.30 and 4.95 points respectively. Matching
+individual nodes to classes improved on average, while agreement between
+the two partitions weakened by these other measures.
+
+**Training length.** Ending J4 at 100 raised mean raw ACC by 2.36 points
+on ACM and 6.71 points on DBLP. Seven of ten ACM seeds improved, compared
+with ten of ten on DBLP. Seed 6 gained 9.06 points while seed 1 lost 4.79.
+With L2 evaluation only five ACM seeds improved and the mean gain shrank
+to 0.56 points. The shorter schedule also had the largest raw ACC standard
+deviation of the three endpoints. We kept the backbone defaults unchanged.
+
+**Exploratory observation.** Figure 1 in the notebook shows J1 averaging
+76.88 ± 3.53% raw ACC at epoch 25. All ten seeds had lower ACC at epoch
+200, even as the mean confidence of the recomputed target rose from
+44.64% to 56.93%. Increasing confidence alone would be a poor signal
+for choosing an epoch here. We noticed this after inspecting labeled
+scores, so epoch 25 needs an independent test before adoption.
+
+**Remaining gap.** The best planned ACC was 25.11 points below the paper.
+The refresh and stopping changes alone left a large discrepancy. With
+256-node batches the optimizer sees only within-batch edges, while the
+target comes from the full graph. A controlled follow-up could hold the
+initial weights and target schedule fixed and compare this batching
+choice with full-graph propagation. This experiment cannot isolate that
+effect or the effects of input preprocessing and encoder widths.
+
+All 20 offline W&B logs in group `dfcn-refresh` matched the 200 epochs
+of losses, target construction times and six scored observations per
+fit. Seeds 8 and 9 resumed from their saved pretrained checkpoints
+after an interruption before either fine-tuning result had been saved.

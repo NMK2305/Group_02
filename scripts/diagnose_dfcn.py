@@ -10,6 +10,7 @@ from src.data import DATASETS
 from src.diagnostics import (
     DEFAULT_OUTPUT,
     PLAN,
+    acm_summary,
     center_summary,
     comparison_row,
     log_diagnostic,
@@ -93,21 +94,29 @@ def main():
     if args.csv:
         args.csv.parent.mkdir(parents=True, exist_ok=True)
         args.csv.write_text(summary_csv(records))
-        if (args.center_study or args.refresh_study) and {
-            r["variant"] for r in records
-        } == set(options):
+        codes = {r["variant"] for r in records}
+        if (
+            args.refresh_study
+            and args.dataset == "acm"
+            and codes == {"J1", "J4"}
+            and not args.smoke
+        ):
+            rows = acm_summary(records)
+        elif (args.center_study or args.refresh_study) and codes == set(options):
             rows = (
                 refresh_summary(records)
                 if args.refresh_study
                 else center_summary(records)
             )
-            path = args.csv.with_name(f"{args.csv.stem}_summary.csv")
-            with path.open("w", newline="") as stream:
-                writer = csv.DictWriter(
-                    stream, fieldnames=list(rows[0]), lineterminator="\n"
-                )
-                writer.writeheader()
-                writer.writerows(rows)
+        else:
+            return
+        path = args.csv.with_name(f"{args.csv.stem}_summary.csv")
+        with path.open("w", newline="") as stream:
+            writer = csv.DictWriter(
+                stream, fieldnames=list(rows[0]), lineterminator="\n"
+            )
+            writer.writeheader()
+            writer.writerows(rows)
 
 
 if __name__ == "__main__":

@@ -261,6 +261,14 @@ with `uv run --locked marimo edit notebooks/00_early_stopping.py`. See the
 [per-seed scores and offline W&B IDs](results/summaries/dfcn_stopping.csv)
 and [inputs to each decision](results/summaries/dfcn_stopping_checks.csv).
 
+The [ACM comparison](docs/backbone.md#transfer-of-the-dblp-schedules-to-acm)
+checks J1 at epoch 200 and J4 at epochs 100 and 200 on ten matched seeds.
+Open `uv run --locked marimo edit notebooks/00_acm_transfer.py` to inspect
+the saved results or repeat the fits on CPU or CUDA. The
+[summary](results/summaries/dfcn_acm_summary.csv) includes errors against
+DFCN in DCRN Table 3. The [observations](results/summaries/dfcn_acm.csv)
+include checkpoint hashes and offline W&B IDs.
+
 ## Planned experiments
 
 | Notebook in `notebooks/` | Experiment | Data | Molab | W&B |

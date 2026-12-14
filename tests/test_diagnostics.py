@@ -255,6 +255,87 @@ class DiagnosticTests(unittest.TestCase):
                 if epoch in builds:
                     self.assertEqual(snapshot["target_disagreement"], 0)
 
+    def test_midpoint_matches_a_shorter_fit_at_a_refresh_boundary(self):
+        def run(epochs):
+            config = replace(
+                self.cfg,
+                batch_size=5,
+                unit_init=True,
+                target_interval=2,
+                finetune_epochs=epochs,
+            )
+            return diagnostics._trial(
+                deepcopy(self.model),
+                self.x,
+                self.adj,
+                config,
+                2,
+                [0, 2],
+                center_stats={},
+                refresh_epochs=[],
+            )
+
+        short, _, history = run(2)
+        full, _, longer = run(4)
+        np.testing.assert_array_equal(short[2], full[2])
+        for key in history:
+            self.assertEqual(history[key], longer[key][:2])
+
+    def test_acm_fixed_endpoints_and_paper_errors(self):
+        def trial(code):
+            settings = diagnostics.study_variants(refresh_study=True)[code]
+            builds = list(range(0, 200, settings["target_interval"]))
+            scores = {}
+            for epoch, value in [(100, 0.909), (200, 0.8181)]:
+                metrics = dict(acc=value, nmi=0.694, ari=0.749, macro_f1=0.908)
+                scores[str(epoch)] = dict(
+                    raw=metrics,
+                    l2=metrics,
+                    active_epoch=max(e for e in builds if e <= epoch),
+                )
+            return dict(
+                dataset="acm",
+                dataset_sha256="graph",
+                architecture={},
+                seed=0,
+                study="refresh",
+                mode="pilot",
+                device="cpu",
+                torch_threads=1,
+                config=dict(finetune_epochs=200, **settings),
+                variant=code,
+                checkpoint_sha256="same",
+                scores=scores,
+                refresh_epochs=builds,
+            )
+
+        j1, j4 = trial("J1"), trial("J4")
+        rows = diagnostics.acm_summary([j4, j1])
+        self.assertEqual(len(rows), 6)
+        self.assertEqual(
+            [
+                (r["variant"], r["epoch"], r["target_builds"])
+                for r in rows
+                if r["readout"] == "raw"
+            ],
+            [("J1", 200, 200), ("J4", 200, 8), ("J4", 100, 4)],
+        )
+        self.assertEqual(rows[2]["acc_relative_error_pct"], 10)
+        self.assertEqual(rows[2]["acc_gap_pp"], -9.09)
+        self.assertEqual(rows[4]["acc_relative_error_pct"], 0)
+        self.assertEqual(rows[4]["macro_f1_paper_pct"], 90.8)
+        for invalid in (
+            [j1],
+            [j4],
+            [j1, j1, j4],
+            [j1, dict(j4, mode="smoke")],
+            [j1, dict(j4, checkpoint_sha256="other")],
+            [j1, dict(j4, refresh_epochs=[0])],
+            [j1, dict(j4, scores={"200": j4["scores"]["200"]})],
+        ):
+            with self.assertRaises(ValueError):
+                diagnostics.acm_summary(invalid)
+
     def test_refresh_study_summary_and_logging(self):
         with (
             TemporaryDirectory() as directory,
