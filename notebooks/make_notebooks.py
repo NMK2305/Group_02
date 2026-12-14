@@ -1,7 +1,7 @@
-"""Generate the Colab notebooks for the ablation experiments.
+"""Sinh các notebook Colab cho thực nghiệm ablation.
 
-Run from the repository root: python notebooks/make_notebooks.py
-Edit this script, not the generated .ipynb files.
+Chạy từ thư mục gốc của repo: python notebooks/make_notebooks.py
+Sửa file này, không sửa trực tiếp các file .ipynb được sinh ra.
 """
 
 import json
@@ -9,13 +9,13 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent
 
-SETUP_MD = """## Setup (Google Colab)
-1. Put the repository on Google Drive at `MyDrive/clustering`, either by uploading the folder or with the clone cell below.
-2. Choose **Runtime → Change runtime type → GPU**, then **Runtime → Run all**.
+SETUP_MD = """## Thiết lập (Google Colab)
+1. Đặt repo trên Google Drive tại `MyDrive/clustering`, bằng cách upload thư mục hoặc để ô bên dưới tự `git clone`.
+2. Chọn **Runtime → Change runtime type → GPU**, rồi **Runtime → Run all**.
 
-Datasets download to `data/` on first use. Each finished run is cached in `results/runs/<dataset>.json` and pretrained weights in `checkpoints/`, all on Drive. After a disconnect, run the notebook again and it resumes where it stopped. Notebooks share the cache, so a variant computed in one notebook is reused by the others.
+Dữ liệu được tự tải về `data/` ở lần dùng đầu tiên. Mỗi lần chạy xong được lưu vào `results/runs/<dataset>.json`, trọng số pretrain lưu ở `checkpoints/`, tất cả nằm trên Drive. Nếu Colab bị ngắt kết nối, chạy lại notebook sẽ tiếp tục từ chỗ dừng. Các notebook dùng chung cache, nên một biến thể đã chạy ở notebook này sẽ được dùng lại ở notebook khác.
 
-Set `SMOKE_TEST = True` to check the whole notebook in a few minutes (1 seed, 20 epochs). Smoke-test runs are cached under different keys and never mix with real results."""
+Đặt `SMOKE_TEST = True` để kiểm tra toàn bộ notebook trong vài phút (1 seed, 20 epoch). Kết quả chạy thử được lưu dưới khoá riêng, không lẫn với kết quả thật."""
 
 SETUP_CODE = """import os, sys, subprocess
 REPO_DIR = '/content/drive/MyDrive/clustering'
@@ -25,7 +25,7 @@ try:
     drive.mount('/content/drive')
     if not os.path.exists(REPO_DIR):
         subprocess.run(['git', 'clone', REPO_URL, REPO_DIR], check=True)
-except ImportError:  # running locally
+except ImportError:  # chạy trên máy cá nhân
     REPO_DIR = os.path.abspath('..') if os.path.basename(os.getcwd()) == 'notebooks' else os.getcwd()
 os.chdir(REPO_DIR)
 sys.path.insert(0, REPO_DIR)
@@ -36,9 +36,9 @@ from src import utils as report
 from src.model import DEVICE
 from src.metrics import summarize
 from src.utils import PAPER_DATASETS, SEEDS, TABLE4_VARIANTS, FIG5_VARIANTS, run_variants
-print('torch', torch.__version__, '| device:', DEVICE)
+print('torch', torch.__version__, '| thiết bị:', DEVICE)
 
-SMOKE_TEST = False
+SMOKE_TEST = False  # True: chạy thử nhanh (1 seed, 20 epoch)
 SMOKE = dict(n_seeds=1, epochs=20) if SMOKE_TEST else {}"""
 
 
@@ -62,109 +62,109 @@ def save(name, cells):
     (OUT / name).write_text(json.dumps(notebook, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
-DISCREPANCY_MD = """## Discrepancy analysis
-Fill in after the runs. Candidate causes to examine against the numbers above:
+DISCREPANCY_MD = """## Phân tích sai lệch
+Điền sau khi có kết quả. Các nguyên nhân khả dĩ cần đối chiếu với số liệu ở trên:
 
-1. **Backbone details.** The DCRN paper defers to DFCN. Our AE (128-256-512-20), IGAE (128-256-20), fusion $Z = \\beta Z_g + Z_l$, tanh/LeakyReLU activations and structure weight 0.1 follow the DFCN description, but unstated details may differ.
-2. **Unstated hyperparameters.** Whether 0.1 in $\\mathcal N(1, 0.1)$ is a standard deviation or a variance; noise drawn once or every epoch (`resample_noise`); the embedding used for similarity-based edge removal; how the readout $\\mathcal R$ groups nodes; pretraining learning rate and batch size.
-3. **Where DICR applies.** Eq. 4 and 7 use only $Z^{v_1}, Z^{v_2}$; we follow the equations.
-4. **Pretrained weights.** We pretrain ourselves instead of using the authors' checkpoints.
-5. **Reporting protocol.** The paper does not say which epoch it reports. Compare the *final* table (our protocol) with the *best-epoch* table, which selects the epoch with labels.
-6. **Large graphs.** On PUBMED and CORAFULL we subsample $\\mathcal L_N$ and the structure term (4096 nodes per epoch) and use fewer seeds.
-7. **Randomness and software.** PyTorch 1.8 on an RTX 3090 in the paper vs. the current Colab stack; GPU kernels are not fully deterministic."""
+1. **Chi tiết backbone.** Bài DCRN dựa vào DFCN mà không mô tả lại. AE (128-256-512-20), IGAE (128-256-20), phép trộn $Z = \\beta Z_g + Z_l$, hàm kích hoạt tanh/LeakyReLU và trọng số tái tạo cấu trúc 0.1 được cài theo mô tả của DFCN, nhưng các chi tiết không được nêu có thể khác.
+2. **Siêu tham số không nêu rõ.** Số 0.1 trong $\\mathcal N(1, 0.1)$ là độ lệch chuẩn hay phương sai; nhiễu lấy một lần hay mỗi epoch (`resample_noise`); embedding dùng để bỏ cạnh theo độ tương đồng; cách hàm readout $\\mathcal R$ chia nhóm nút; learning rate và batch size khi pretrain.
+3. **DICR áp dụng lên đâu.** Eq. 4 và 7 chỉ dùng $Z^{v_1}, Z^{v_2}$; nhóm làm đúng theo công thức.
+4. **Trọng số pretrain.** Nhóm tự pretrain thay vì dùng checkpoint của tác giả.
+5. **Cách báo cáo.** Bài báo không nói lấy kết quả ở epoch nào. So bảng *final* (cách của nhóm) với bảng *best epoch* (chọn epoch bằng nhãn).
+6. **Đồ thị lớn.** Trên PUBMED và CORAFULL, nhóm tính $\\mathcal L_N$ và phần tái tạo cấu trúc trên 4096 nút ngẫu nhiên mỗi epoch, và chạy ít seed hơn.
+7. **Ngẫu nhiên và phần mềm.** Bài báo dùng PyTorch 1.8 trên RTX 3090, nhóm dùng môi trường Colab hiện tại; các phép tính trên GPU không hoàn toàn tất định."""
 
 # ---------------------------------------------------------------- 02
 save("02_paper_ablation.ipynb", [
-    md("""# 02 — Ablation of DICR and propagated regularization (paper Table 4)
+    md("""# 02 — Ablation DICR và Propagated Regularization (Bảng 4 bài báo)
 
-**Goal.** Measure the contribution of the two DCRN components on all six benchmarks:
+**Mục tiêu.** Đo đóng góp của hai thành phần chính của DCRN trên cả sáu tập dữ liệu:
 - **D**: Dual Information Correlation Reduction, $\\mathcal L_N + \\mathcal L_F$ (Eq. 5, 8);
 - **P**: propagated regularization, $\\gamma\\mathcal L_R = \\gamma\\,JSD(Z, \\tilde A Z)$ (Eq. 10).
 
-| Variant | $\\mathcal L_{REC} + \\lambda\\mathcal L_{KL}$ | $\\gamma\\mathcal L_R$ | $\\mathcal L_N + \\mathcal L_F$ | Views |
+| Biến thể | $\\mathcal L_{REC} + \\lambda\\mathcal L_{KL}$ | $\\gamma\\mathcal L_R$ | $\\mathcal L_N + \\mathcal L_F$ | View |
 |---|---|---|---|---|
-| Baseline (DFCN) | ✓ | | | one, $(X, \\hat A)$ |
-| Baseline-P | ✓ | ✓ | | one |
-| Baseline-D | ✓ | | ✓ | two distorted |
-| Baseline-P-D (DCRN) | ✓ | ✓ | ✓ | two distorted |
+| Baseline (DFCN) | ✓ | | | một view, $(X, \\hat A)$ |
+| Baseline-P | ✓ | ✓ | | một view |
+| Baseline-D | ✓ | | ✓ | hai view bị biến dạng |
+| Baseline-P-D (DCRN) | ✓ | ✓ | ✓ | hai view bị biến dạng |
 
-The paper's baseline is DFCN, which encodes the undistorted graph once. DICR needs two views, so the -D variants use the graph distortion module.
+Baseline của bài báo là DFCN, mã hoá đồ thị gốc một lần. DICR cần hai view nên các biến thể -D dùng Graph Distortion Module.
 
-**Settings** (paper, *Parameters Setting*): Adam; lr 1e-3 AMAP, 1e-4 DBLP, 5e-5 ACM, 1e-5 CITE/PUBMED/CORAFULL; α = 0.2 (0.1 for PUBMED); λ = 10; γ = 1e3; K = C; 400 epochs after pretraining (AE and IGAE 30 epochs each, then 100 joint epochs). Results are K-means on $Z$ after the last epoch, averaged over seeds. All variants of a seed share the same pretrained weights."""),
-    md("## 1. Run every variant on every dataset\nThe large graphs take the longest; reorder `DATASETS` to run the small ones first."),
+**Cấu hình** (theo phần *Parameters Setting*): Adam; lr 1e-3 cho AMAP, 1e-4 cho DBLP, 5e-5 cho ACM, 1e-5 cho CITE/PUBMED/CORAFULL; α = 0.2 (0.1 cho PUBMED); λ = 10; γ = 1e3; K = C; 400 epoch sau pretrain (AE và IGAE mỗi mạng 30 epoch, rồi ghép chung 100 epoch). Kết quả là K-means trên $Z$ sau epoch cuối, lấy trung bình qua các seed. Các biến thể trong cùng một seed dùng chung trọng số pretrain."""),
+    md("## 1. Chạy mọi biến thể trên mọi tập dữ liệu\nCác đồ thị lớn chạy lâu nhất; có thể sắp lại `DATASETS` để chạy các tập nhỏ trước."),
     code("""DATASETS = list(PAPER_DATASETS)
-display(pd.DataFrame({'seeds': SEEDS}).T[DATASETS])
+display(pd.DataFrame({'số seed': SEEDS}).T[DATASETS])
 results = {ds: run_variants(ds, TABLE4_VARIANTS, **SMOKE) for ds in DATASETS}"""),
-    md("## 2. Table 4 layout (ours)"),
+    md("## 2. Kết quả của nhóm theo bố cục Bảng 4"),
     code("""for ds, res in results.items():
     display(Markdown(f'**{ds.upper()}**')); display(report.wide_table(res))"""),
-    md("## 3. Paper vs. ours with relative error\nRelative error = (ours − paper) / paper × 100."),
+    md("## 3. So sánh với bài báo và độ lệch tương đối\nĐộ lệch tương đối = (nhóm − bài báo) / bài báo × 100."),
     code("""cmp = pd.concat({ds: report.comparison_table(res, report.PAPER_TABLE4[ds]) for ds, res in results.items()})
 display(cmp)"""),
-    md("""### 3.1 Best-epoch protocol (for discussion only)
-Many deep graph clustering codebases report the epoch with the highest ACC, which uses labels to pick the epoch. This table shows how much of any gap that protocol explains. It is not a valid unsupervised result."""),
+    md("""### 3.1 Báo cáo theo epoch tốt nhất (chỉ để thảo luận)
+Nhiều mã nguồn phân cụm đồ thị báo cáo epoch có ACC cao nhất, tức là dùng nhãn để chọn epoch. Bảng này cho biết cách báo cáo đó giải thích được bao nhiêu phần chênh lệch. Đây không phải kết quả hợp lệ cho bài toán không giám sát."""),
     code("""display(pd.concat({ds: report.comparison_table(res, report.PAPER_TABLE4[ds], 'best') for ds, res in results.items()}))"""),
-    md("## 4. Gain over the baseline (points)\nThe paper reports +0.5 to 1.0 for P and +3.63 ACC for D on DBLP."),
+    md("## 4. Mức tăng so với Baseline (điểm %)\nBài báo báo cáo P tăng 0.5–1.0 và D tăng 3.63 ACC trên DBLP."),
     code("""gain = {}
 for ds, res in results.items():
     base = summarize(res['Baseline'])
     gain[ds] = pd.DataFrame({v: {m: summarize(r)[m][0] - base[m][0] for m in base} for v, r in res.items() if v != 'Baseline'})
 display(pd.concat(gain).round(2))"""),
-    md("## 5. Plots"),
+    md("## 5. Biểu đồ"),
     code("""for ds, res in results.items():
-    report.bar_chart(res, f'Table 4 ablation — {ds.upper()}'); plt.show()
-report.curve_chart(results['dblp'], 'ACC', 'DBLP — ACC during training'); plt.show()"""),
+    report.bar_chart(res, f'Ablation Bảng 4 — {ds.upper()}'); plt.show()
+report.curve_chart(results['dblp'], 'ACC', 'DBLP — ACC theo epoch'); plt.show()"""),
     md(DISCREPANCY_MD),
 ])
 
 # ---------------------------------------------------------------- 03
 save("03_dual_reduction.ipynb", [
-    md("""# 03 — Sample-level vs. feature-level correlation reduction (paper Figure 5)
+    md("""# 03 — Giảm tương quan mức mẫu và mức đặc trưng (Hình 5 bài báo)
 
-**Goal.** Separate the two branches of DICR:
-- **S**: sample-level reduction $\\mathcal L_N = \\frac{1}{N^2}\\sum(S^{\\mathcal N} - I)^2$ with $S^{\\mathcal N}_{ij} = \\cos(Z^{v_1}_i, Z^{v_2}_j)$;
-- **F**: feature-level reduction $\\mathcal L_F = \\frac{1}{d^2}\\sum(S^{\\mathcal F} - I)^2$ on the readout $\\tilde Z^{v_k} = \\mathcal R((Z^{v_k})^T) \\in \\mathbb R^{d \\times K}$.
+**Mục tiêu.** Tách riêng hai nhánh của DICR:
+- **S**: giảm tương quan mức mẫu $\\mathcal L_N = \\frac{1}{N^2}\\sum(S^{\\mathcal N} - I)^2$ với $S^{\\mathcal N}_{ij} = \\cos(Z^{v_1}_i, Z^{v_2}_j)$;
+- **F**: giảm tương quan mức đặc trưng $\\mathcal L_F = \\frac{1}{d^2}\\sum(S^{\\mathcal F} - I)^2$ trên readout $\\tilde Z^{v_k} = \\mathcal R((Z^{v_k})^T) \\in \\mathbb R^{d \\times K}$.
 
-Variants: Baseline, Baseline-F, Baseline-S and Baseline-F-S (= Baseline-D of notebook 02, reused from the cache). As in the paper, none uses $\\mathcal L_R$.
+Các biến thể: Baseline, Baseline-F, Baseline-S và Baseline-F-S (= Baseline-D của notebook 02, lấy lại từ cache). Như trong bài, không biến thể nào dùng $\\mathcal L_R$.
 
-Figure 5 prints no numbers. The text states that Baseline-F is worse than Baseline on DBLP and CORAFULL, that Baseline-S beats Baseline on every dataset (+3.60 ACC on DBLP), and that Baseline-F-S is best. We compare those trends and the values available from Table 4."""),
-    md("## 1. Run"),
+Hình 5 không in số liệu. Phần văn bản của bài nêu: Baseline-F kém hơn Baseline trên DBLP và CORAFULL, Baseline-S tốt hơn Baseline trên mọi tập (+3.60 ACC trên DBLP), và Baseline-F-S tốt nhất. Nhóm so sánh các xu hướng này và các giá trị lấy được từ Bảng 4."""),
+    md("## 1. Chạy"),
     code("""DATASETS = list(PAPER_DATASETS)
 results = {ds: run_variants(ds, FIG5_VARIANTS, **SMOKE) for ds in DATASETS}"""),
-    md("## 2. Results and comparison"),
+    md("## 2. Kết quả và so sánh"),
     code("""for ds, res in results.items():
     display(Markdown(f'**{ds.upper()}**')); display(report.wide_table(res))
 display(pd.concat({ds: report.comparison_table(res, report.PAPER_FIG5[ds]) for ds, res in results.items()}))"""),
     code("""for ds, res in results.items():
-    report.bar_chart(res, f'Figure 5 ablation — {ds.upper()}'); plt.show()"""),
-    md("""## 3. Check the paper's qualitative claims
-Each cell is True when our mean ACC agrees with the claim."""),
+    report.bar_chart(res, f'Ablation Hình 5 — {ds.upper()}'); plt.show()"""),
+    md("""## 3. Kiểm tra các nhận định định tính của bài báo
+Mỗi ô là True khi ACC trung bình của nhóm khớp với nhận định."""),
     code("""acc = lambda res, v: summarize(res[v])['ACC'][0]
 claims = pd.DataFrame({ds: {
     'S > Baseline': acc(r, 'Baseline-S') > acc(r, 'Baseline'),
     'F-S ≥ S': acc(r, 'Baseline-F-S') >= acc(r, 'Baseline-S'),
     'F-S ≥ F': acc(r, 'Baseline-F-S') >= acc(r, 'Baseline-F'),
-    'F < Baseline (paper: DBLP, CORAFULL only)': acc(r, 'Baseline-F') < acc(r, 'Baseline'),
+    'F < Baseline (bài báo: chỉ DBLP, CORAFULL)': acc(r, 'Baseline-F') < acc(r, 'Baseline'),
 } for ds, r in results.items()})
 display(claims)"""),
     md(DISCREPANCY_MD + """
-8. **Readout.** $\\mathcal R$ is unspecified. We average fixed random groups of about N/K nodes (Figure 3), so $\\mathcal L_F$ depends on that grouping. This is the first suspect if Baseline-F departs from the paper."""),
+8. **Readout.** Bài báo không mô tả rõ $\\mathcal R$. Nhóm lấy trung bình trên các nhóm ngẫu nhiên cố định, mỗi nhóm khoảng N/K nút (theo Hình 3), nên $\\mathcal L_F$ phụ thuộc vào cách chia này. Đây là nguyên nhân cần xem trước tiên nếu Baseline-F lệch xa bài báo."""),
 ])
 
 # ---------------------------------------------------------------- 08
 save("08_custom_ablation.ipynb", [
-    md("""# 08 — Custom ablation: similarity-based vs. random edge removal
+    md("""# 08 — Ablation tự thiết kế: bỏ cạnh theo độ tương đồng hay ngẫu nhiên
 
-**Question (not studied in the paper).** The graph distortion module builds $A^m$ by removing the 10% of edges whose endpoints are least similar in latent space (Eq. 2). Does this similarity criterion matter, or is any 10% edge dropout enough?
+**Câu hỏi (bài báo không nghiên cứu).** Graph Distortion Module tạo $A^m$ bằng cách bỏ 10% cạnh có hai đầu mút ít tương đồng nhất trong không gian ẩn (Eq. 2). Tiêu chí độ tương đồng này có quan trọng không, hay bỏ ngẫu nhiên 10% cạnh cũng đủ?
 
-| Variant | Edge removal for $A^m$ |
+| Biến thể | Cách bỏ cạnh để tạo $A^m$ |
 |---|---|
-| DCRN (similarity) | lowest cosine similarity of the pretrained embedding, as in the paper |
-| DCRN (random) | uniformly random edges, same count |
-| DCRN (no removal) | $A^m = \\hat A$ (rate 0), extra control |
+| DCRN (similarity) | cosine similarity thấp nhất trên embedding sau pretrain, như bài báo |
+| DCRN (random) | cạnh ngẫu nhiên đều, cùng số lượng |
+| DCRN (no removal) | $A^m = \\hat A$ (tỉ lệ 0), thêm làm đối chứng |
 
-Everything else is the full DCRN (Baseline-P-D). Data: DBLP and ACM. DBLP is sparse (3,528 edges) and ACM is denser (13,128), so removing an edge has a different effect on each."""),
-    md("## 1. Run"),
+Các phần còn lại giữ nguyên như DCRN đầy đủ (Baseline-P-D). Dữ liệu: DBLP và ACM. DBLP thưa (3.528 cạnh) còn ACM dày hơn (13.128 cạnh), nên việc bỏ cạnh ảnh hưởng khác nhau trên mỗi tập."""),
+    md("## 1. Chạy"),
     code("""FULL = TABLE4_VARIANTS['Baseline-P-D']
 VARIANTS = {
     'DCRN (similarity)': FULL,
@@ -173,59 +173,59 @@ VARIANTS = {
 }
 DATASETS = ['dblp', 'acm']
 results = {ds: run_variants(ds, VARIANTS, **SMOKE) for ds in DATASETS}"""),
-    md("## 2. Results"),
+    md("## 2. Kết quả"),
     code("""for ds, res in results.items():
     display(Markdown(f'**{ds.upper()}**')); display(report.wide_table(res))
-    report.bar_chart(res, f'Edge removal strategy — {ds.upper()}'); plt.show()"""),
-    md("## 3. Difference from the paper's similarity criterion (points)"),
+    report.bar_chart(res, f'Cách bỏ cạnh — {ds.upper()}'); plt.show()"""),
+    md("## 3. Chênh lệch so với tiêu chí độ tương đồng của bài báo (điểm %)"),
     code("""diff = {}
 for ds, res in results.items():
     ref = summarize(res['DCRN (similarity)'])
     diff[ds] = pd.DataFrame({v: {m: summarize(r)[m][0] - ref[m][0] for m in ref} for v, r in res.items() if v != 'DCRN (similarity)'})
 display(pd.concat(diff).round(2))"""),
-    md("""### Are the differences larger than seed noise?
-A Welch t-test on ACC across seeds, similarity vs. random. With 10 seeds the test has limited power, so report the effect size alongside it."""),
+    md("""### Chênh lệch có lớn hơn dao động giữa các seed không?
+Kiểm định Welch t-test trên ACC qua các seed, so similarity với random. Với 10 seed, kiểm định có độ mạnh hạn chế, nên báo cáo kèm độ lớn của chênh lệch."""),
     code("""from scipy.stats import ttest_ind
 for ds, res in results.items():
     a = [r['final']['ACC'] for r in res['DCRN (similarity)']]
     b = [r['final']['ACC'] for r in res['DCRN (random)']]
     if len(a) > 1:
         print(ds, ttest_ind(a, b, equal_var=False))"""),
-    md("""## 4. Conclusions
-Fill in after the runs.
-- If random removal matches similarity removal, the benefit of $A^m$ comes from structural perturbation itself, not from the similarity criterion.
-- If "no removal" matches both, the edge-masked view adds little beyond feature noise and diffusion.
-- Relate the size of the effect to graph density (DBLP vs. ACM)."""),
+    md("""## 4. Kết luận
+Điền sau khi có kết quả.
+- Nếu bỏ ngẫu nhiên cho kết quả ngang bỏ theo độ tương đồng, lợi ích của $A^m$ đến từ bản thân việc nhiễu cấu trúc, không phải từ tiêu chí độ tương đồng.
+- Nếu "no removal" cũng ngang cả hai, view bỏ cạnh đóng góp rất ít so với nhiễu thuộc tính và diffusion.
+- Liên hệ độ lớn của tác động với mật độ đồ thị (DBLP so với ACM)."""),
 ])
 
 # ---------------------------------------------------------------- 09
 save("09_new_dataset.ipynb", [
-    md("""# 09 — Transfer to a new dataset: Wiki
+    md("""# 09 — Đánh giá trên tập dữ liệu mới: Wiki
 
-Wiki (2,405 nodes, 4,973 features, 11,596 edges, **17 classes**) is not among the paper's benchmarks. It has more classes than any benchmark except CORAFULL, on a small graph, which tests whether DCRN works outside the authors' settings.
+Wiki (2.405 nút, 4.973 đặc trưng, 11.596 cạnh, **17 lớp**) không nằm trong các tập dữ liệu của bài báo. Đây là đồ thị nhỏ nhưng có nhiều lớp hơn mọi tập của bài báo trừ CORAFULL, nên dùng để kiểm tra DCRN có hoạt động ngoài phạm vi tác giả đã thử nghiệm không.
 
-The paper gives no settings for Wiki. We reuse the DBLP settings (lr 1e-4, α 0.2, λ 10, γ 1e3) without tuning. We run all Table 4 variants to see whether the ablation conclusions also transfer."""),
-    md("## 1. Data"),
+Bài báo không có cấu hình cho Wiki. Nhóm dùng lại cấu hình của DBLP (lr 1e-4, α 0.2, λ 10, γ 1e3), không tinh chỉnh. Nhóm chạy cả bốn biến thể của Bảng 4 để xem kết luận ablation có còn đúng không."""),
+    md("## 1. Dữ liệu"),
     code("""from src.data import load_dataset
 g = load_dataset('wiki')
-display(pd.DataFrame([{'nodes': g.adjacency.shape[0], 'features': g.features.shape[1], 'edges': g.edges,
-                       'classes': int(g.labels.max() + 1)}]))
-display(pd.Series(g.labels).value_counts().sort_index().to_frame('nodes per class').T)"""),
-    md("## 2. Run the Table 4 variants"),
+display(pd.DataFrame([{'số nút': g.adjacency.shape[0], 'số đặc trưng': g.features.shape[1], 'số cạnh': g.edges,
+                       'số lớp': int(g.labels.max() + 1)}]))
+display(pd.Series(g.labels).value_counts().sort_index().to_frame('số nút mỗi lớp').T)"""),
+    md("## 2. Chạy các biến thể của Bảng 4"),
     code("""results = run_variants('wiki', TABLE4_VARIANTS, **SMOKE)
 display(report.wide_table(results))
 report.bar_chart(results, 'Wiki'); plt.show()
-report.curve_chart(results, 'ACC', 'Wiki — ACC during training'); plt.show()"""),
-    md("## 3. Gain over the baseline (points)"),
+report.curve_chart(results, 'ACC', 'Wiki — ACC theo epoch'); plt.show()"""),
+    md("## 3. Mức tăng so với Baseline (điểm %)"),
     code("""base = summarize(results['Baseline'])
 display(pd.DataFrame({v: {m: summarize(r)[m][0] - base[m][0] for m in base}
                       for v, r in results.items() if v != 'Baseline'}).round(2))"""),
-    md("""## 4. Conclusions
-Fill in after the runs. Cite published Wiki results of other methods as reference points, with sources.
-- Does DCRN beat the baseline on Wiki, and does the order Baseline < -P < -D < -P-D hold as on the benchmarks?
-- Wiki classes are imbalanced: compare ACC with macro F1.
-- With 17 clusters, K = C gives readout groups of about 140 nodes. Discuss whether $\\mathcal L_F$ is still informative.
-- The untuned learning rate limits the conclusions about transfer."""),
+    md("""## 4. Kết luận
+Điền sau khi có kết quả. Trích kết quả đã công bố của các phương pháp khác trên Wiki để làm mốc tham chiếu, kèm nguồn.
+- DCRN có vượt Baseline trên Wiki không? Thứ tự Baseline < -P < -D < -P-D có giữ như trên các tập của bài báo không?
+- Các lớp của Wiki không cân bằng: so ACC với macro F1.
+- Với 17 cụm, K = C cho các nhóm readout khoảng 140 nút. Thảo luận xem $\\mathcal L_F$ còn mang thông tin không.
+- Learning rate chưa tinh chỉnh làm hạn chế kết luận về khả năng tổng quát hoá."""),
 ])
 
 print("notebooks written to", OUT)
