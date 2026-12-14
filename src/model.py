@@ -195,16 +195,24 @@ class DCRN(nn.Module):
 # =============================================================================
 
 def correlation_to_identity(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    """Mean squared distance between the cross cosine matrix of a, b and I.
+    """Distance between the cross cosine matrix of a, b and I.
+
+    Eq. 5 and 8 average (S − I)² over all M² entries, which gives the diagonal
+    (same node in both views) a weight of only 1/M and drives every cosine,
+    positives included, towards 0. Like the authors' code, we average the
+    diagonal and off-diagonal terms separately and add them.
 
     Args:
         a, b: matrices (M, k); row i of a and row j of b give S_ij = cos(a_i, b_j).
 
     Returns:
-        Scalar (1/M²) Σ (S − I)².
+        Scalar mean_i (S_ii − 1)² + mean_{i≠j} S_ij².
     """
     s = F.normalize(a, dim=1) @ F.normalize(b, dim=1).T
-    return (s - torch.eye(s.shape[0], device=s.device)).pow(2).mean()
+    m = s.shape[0]
+    diag = s.diagonal()
+    off_sq = s.pow(2).sum() - diag.pow(2).sum()
+    return (diag - 1.0).pow(2).mean() + off_sq / max(m * (m - 1), 1)
 
 
 def scr_loss(z1: torch.Tensor, z2: torch.Tensor, index: torch.Tensor | None = None) -> torch.Tensor:
@@ -378,7 +386,7 @@ class Config:
     gamma: float = 1e3
     edge_drop: float = 0.1
     noise_std: float = 0.1
-    resample_noise: bool = False
+    resample_noise: bool = True
     n_z: int = 20
     readout_k: int | None = None
     node_sample: int | None = None

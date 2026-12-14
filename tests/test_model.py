@@ -30,8 +30,14 @@ class LossTests(unittest.TestCase):
 
     def test_collapsed_embedding_is_penalized(self):
         z = torch.ones(6, 3)
-        # All off-diagonal cosines equal 1: loss = (N² − N) / N².
-        self.assertAlmostEqual(losses.scr_loss(z, z).item(), 30 / 36, places=5)
+        # Diagonal term 0, every off-diagonal cosine equals 1: loss = 0 + 1.
+        self.assertAlmostEqual(losses.scr_loss(z, z).item(), 1.0, places=5)
+
+    def test_diagonal_and_off_diagonal_weighted_equally(self):
+        # Swapped views give S = [[0, 1], [1, 0]]: diagonal term 1 + off-diagonal term 1.
+        a = torch.tensor([[1.0, 0.0], [0.0, 1.0]])
+        b = torch.tensor([[0.0, 1.0], [1.0, 0.0]])
+        self.assertAlmostEqual(losses.correlation_to_identity(a, b).item(), 2.0, places=5)
 
     def test_readout_shape_and_mean(self):
         z = torch.arange(12.0).reshape(6, 2)

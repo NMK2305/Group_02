@@ -186,8 +186,11 @@ the repository to `MyDrive/clustering`, select a GPU runtime and run all. Set
 `results/runs/<dataset>.json` and resume after a disconnect. Colab already
 provides pandas and matplotlib, which the reporting code needs.
 
-Unstated details and our choices: noise std 0.1 drawn once per view
-(`resample_noise` draws it every epoch); edge similarity from the pretrained
+Unstated details and our choices: noise std 0.1 drawn anew every epoch, as in
+the authors' code (`resample_noise=False` draws it once); L_N and L_F average
+the diagonal and off-diagonal of S − I separately and add them, as in the
+authors' code, because the literal mean over all entries of Eq. 5 gives the
+diagonal a weight of 1/N; edge similarity from the pretrained
 embedding on the original graph; readout averages K fixed random node groups;
 DICR applies to the view embeddings of Eq. 4 and 7; the baseline is a one-view
 DFCN; results are K-means on Z after the last epoch, with the label-selected
