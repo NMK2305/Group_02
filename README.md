@@ -235,6 +235,12 @@ For the same check from a terminal, run
 The [diagnostics guide](docs/backbone.md#fine-tuning-diagnostics) gives
 the full schedules, tracking options and interpretation.
 
+For the [IGAE pretraining investigation](docs/backbone.md#graph-encoder-pretraining),
+run `uv run --locked marimo edit notebooks/00_igae_pretraining.py`.
+This notebook retrains from scratch to show how the attribute and graph
+encoders change during separate training, joint reconstruction and optional
+KL fine-tuning. It supports CPU and CUDA and uses the same dataset registry.
+
 ## Planned experiments
 
 | Notebook in `notebooks/` | Experiment | Data | Molab | W&B |

@@ -37,6 +37,7 @@ class DFCN(nn.Module):
 
     input_dim is the preprocessed feature width. n_clusters comes from metadata.
     The two hidden width sequences configure symmetric encoder/decoder pairs.
+    graph_activation selects ReLU or tanh between graph convolutions.
     block_size controls fusion memory and does not change graph neighborhoods.
     """
 
@@ -48,6 +49,7 @@ class DFCN(nn.Module):
         latent_dim: int = 20,
         ae_hidden: tuple[int, ...] = (256, 128),
         graph_hidden: tuple[int, ...] = (128, 64),
+        graph_activation: str = "relu",
         block_size: int = 1024,
     ):
         super().__init__()
@@ -60,10 +62,13 @@ class DFCN(nn.Module):
             latent_dim=latent_dim,
             ae_hidden=tuple(ae_hidden),
             graph_hidden=tuple(graph_hidden),
+            graph_activation=graph_activation,
             block_size=block_size,
         )
         self.ae = Autoencoder(input_dim, ae_hidden, latent_dim)
-        self.igae = IGAE(input_dim, graph_hidden, latent_dim)
+        self.igae = IGAE(
+            input_dim, graph_hidden, latent_dim, activation=graph_activation
+        )
         self.fusion = Fusion(block_size)
         # K-means replaces the initial values after reconstruction pretraining.
         self.centers = nn.Parameter(torch.zeros(n_clusters, latent_dim))

@@ -1,7 +1,7 @@
 """Label-free DFCN training and reusable pretraining checkpoints."""
 
 from collections.abc import Callable, Iterator
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from math import isfinite
 from pathlib import Path
 
@@ -40,6 +40,8 @@ class TrainConfig:
     batch_size: int | None = None
     unit_guidance: bool = False
     kl_reduction: str | None = None
+    independent_adjacency_weight: float | None = None
+    joint_adjacency_weight: float | None = None
 
     def __post_init__(self):
         if self.kl_reduction not in (None, "sum", "batchmean"):
@@ -56,9 +58,14 @@ class TrainConfig:
             raise ValueError("target_interval and n_init must be positive")
         if not isfinite(self.lr) or self.lr <= 0:
             raise ValueError("lr must be finite and positive")
-        if not all(
-            isfinite(v) and v >= 0 for v in (self.adjacency_weight, self.kl_weight)
+        weights = [self.adjacency_weight, self.kl_weight]
+        for override in (
+            self.independent_adjacency_weight,
+            self.joint_adjacency_weight,
         ):
+            if override is not None:
+                weights.append(override)
+        if not all(isfinite(v) and v >= 0 for v in weights):
             raise ValueError("Loss weights must be finite and nonnegative")
 
 
@@ -167,12 +174,21 @@ def _reconstruction(
 
 
 def pretrain(
-    model: DFCN, x: Tensor, adj: Tensor, config: TrainConfig, *, seed: int
+    model: DFCN,
+    x: Tensor,
+    adj: Tensor,
+    config: TrainConfig,
+    *,
+    seed: int,
+    stage_observer: Callable[[str, DFCN, Tensor, Tensor], None] | None = None,
 ) -> dict[str, list[float]]:
     """Fit each branch, train both decoders from fusion, then initialize centers.
 
     Operates on dense X and already-normalized adjacency. Mutates the model
     and returns the mean batch loss per epoch for each reconstruction stage.
+    An optional observer receives the stage name, model, features and normalized
+    graph after each stage. Each optional adjacency weight applies only to
+    the named pretraining stage. Fine-tuning retains the original weight.
     """
     n_clusters = model.centers.shape[0]
     if n_clusters > len(x):
@@ -182,6 +198,9 @@ def pretrain(
     history = {"ae": [], "igae": [], "joint": []}
     ae_opt = torch.optim.Adam(model.ae.parameters(), lr=config.lr)
     graph_opt = torch.optim.Adam(model.igae.parameters(), lr=config.lr)
+    independent_weight = config.independent_adjacency_weight
+    if independent_weight is None:
+        independent_weight = config.adjacency_weight
     for _ in range(config.pretrain_epochs):
         ae_losses, graph_losses_epoch = [], []
         for _, xb, ab in _batches(x, adj, config.batch_size, generator):
@@ -191,11 +210,16 @@ def pretrain(
             weighted, structure = graph_losses(
                 z, z_hat, xb, ab, mean=config.mean_losses
             )
-            loss = weighted + config.adjacency_weight * structure
+            loss = weighted + independent_weight * structure
             graph_losses_epoch.append(_step(loss, graph_opt))
         history["ae"].append(float(np.mean(ae_losses)))
         history["igae"].append(float(np.mean(graph_losses_epoch)))
 
+    if stage_observer is not None:
+        with torch.no_grad():
+            stage_observer("independent", model, x, adj)
+    if config.joint_adjacency_weight is not None:
+        config = replace(config, adjacency_weight=config.joint_adjacency_weight)
     joint_opt = torch.optim.Adam(model.parameters(), lr=config.lr)
     for _ in range(config.joint_epochs):
         losses = []
@@ -205,6 +229,9 @@ def pretrain(
         history["joint"].append(float(np.mean(losses)))
 
     initialize_centers(model, x, adj, config, seed=seed)
+    if stage_observer is not None:
+        with torch.no_grad():
+            stage_observer("joint", model, x, adj)
     return history
 
 
@@ -296,18 +323,20 @@ def train_dfcn(
     device: str = "cpu",
     model_kwargs: dict | None = None,
     pretrained_path: Path | None = None,
+    stage_observer: Callable[[str, DFCN, Tensor, Tensor], None] | None = None,
 ) -> TrainingResult:
     """Train from raw graph inputs with no class labels or evaluation feedback.
 
     model_kwargs overrides DFCN widths and attention block size. If supplied,
     pretrained_path receives a checkpoint after center initialization and
-    before fine-tuning. Return the final model, embedding and stage histories.
+    before fine-tuning. The optional read-only stage_observer sees each completed
+    stage as in pretrain. Return the model, embedding and stage histories.
     """
     x, adj = graph_tensors(features, adjacency, device=device)
     with torch.random.fork_rng(devices=[]):
         torch.random.default_generator.manual_seed(seed)
         model = DFCN(x.size(1), n_clusters, **(model_kwargs or {})).to(device)
-    history = pretrain(model, x, adj, config, seed=seed)
+    history = pretrain(model, x, adj, config, seed=seed, stage_observer=stage_observer)
     if pretrained_path is not None:
         path = Path(pretrained_path)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -322,6 +351,9 @@ def train_dfcn(
             path,
         )
     history.update(fine_tune(model, x, adj, config, seed=seed))
+    if stage_observer is not None and config.finetune_epochs:
+        with torch.no_grad():
+            stage_observer("finetune", model, x, adj)
     return TrainingResult(model, _embedding(model, x, adj), history)
 
 

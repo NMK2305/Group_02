@@ -242,3 +242,119 @@ separation. F omits the clustering loss and cannot stand in for the published
 DFCN baseline. A useful next check is to compare the frozen full-graph target
 with the assignments actually seen on each induced subgraph, holding the
 number of optimizer updates fixed.
+
+## Graph encoder pretraining
+
+The [stage notebook](../notebooks/00_igae_pretraining.py) asks when the graph
+encoder starts favoring a single shared center. The [pilot CSV](../results/summaries/igae_stages.csv)
+uses fractional scores. The JSON runs in the local
+`results/dfcn_diagnostics/stages/` directory also retain losses, per-center
+counts, hyperparameters and library versions. Repeating the same combination
+of mode, graph, seed, variant and scope replaces its local JSON.
+
+For each training seed, fit the model from scratch and observe full-graph
+embeddings after 30 separate and 100 joint epochs. Full runs continue through
+200 epochs of triplet KL fine-tuning with weight 10. The observer records
+vectors and centers under `torch.no_grad()`. Labels are read for evaluation
+only after fitting. Compare three measurements at each stage.
+
+- **Shared centers.** Assign each IGAE vector to its highest-probability
+  center by the Student-t rule. The largest share is the fraction choosing
+  the most popular center. At the independent boundary the network has no
+  centers yet, so the diagnostic fits temporary ones on the fused vectors.
+  The joint and final measurements use the model's initialized and learned
+  centers, respectively. A 100% share concerns the winning center. The soft
+  probabilities and vectors can still differ across nodes.
+- **Separate clustering.** Fit K-means independently to each of AE, IGAE
+  and fused vectors. Compare raw and row-normalized scores to isolate how
+  vector lengths influence evaluation. Input normalization in the l1 and
+  l2 variants happens before training and affects all stages.
+- **Target.** Recompute the sharpened target on the full graph from each
+  snapshot. Its argmax ACC measures how informative the resulting guidance
+  would be. It can differ from the frozen target used in the last update.
+
+### Reproduce the stage comparisons
+
+Use the notebook controls or run the following from the repository root in
+the locked environment. Use a single CPU thread for the paired runs. Earlier
+DBLP diagnostics used four PyTorch threads, so compare variants within this
+pilot. The two adjacency controls keep message passing and weighted feature
+reconstruction active. Their weight overrides expire at the stage boundary.
+
+```python
+import torch
+from pathlib import Path
+from src.pretrain_diagnostics import log_stage_trial, run_stage_trial, stage_csv
+
+torch.set_num_threads(1)
+trials = []
+for dataset, variant, seeds, full in [
+    ("dblp", "baseline", range(3), True),
+    ("dblp", "tanh", [0], True),
+    ("dblp", "l2", range(3), True),
+    ("dblp", "full_graph", [0], True),
+    ("dblp", "independent_no_adj", [0], False),
+    ("dblp", "joint_no_adj", [0], False),
+    ("dblp", "l1", [0], False),
+    ("acm", "baseline", [0], False),
+]:
+    for seed in seeds:
+        trial = run_stage_trial(dataset, variant, seed, finetune=full)
+        trials.append(trial)
+        log_stage_trial(trial, mode="offline")
+Path("results/dfcn_diagnostics/igae_stages.csv").write_text(stage_csv(trials))
+```
+
+### Findings from the stage comparisons
+
+With seed 0, the DBLP graph encoder favored the same shared center for all
+4,057 nodes at both pretraining boundaries. ACM showed the same pattern for
+3,025 nodes. On ACM after joint training, separate K-means on IGAE reached
+50.18% ACC. Raw and L2-normalized fused vectors reached 37.75% and 79.34%.
+These measurements show that a single winning center can coexist with
+useful information in the embeddings. We only tested pretraining on ACM.
+
+| DBLP seed 0 | Mean IGAE norm after joint training | Largest IGAE share | Joint raw ACC | Final raw ACC |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 0.220 | 100.00% | 29.95% | 31.67% |
+| No independent adjacency loss | 0.298 | 100.00% | 38.33% | — |
+| No joint adjacency loss | 5.571 | 100.00% | 37.76% | — |
+| Tanh | 0.301 | 100.00% | 47.70% | 33.74% |
+| L1 inputs | 0.180 | 99.51% | 33.72% | — |
+| L2 inputs | 0.192 | 100.00% | 54.10% | 60.54% |
+| Full graph | 0.219 | 69.36% | 30.17% | 33.97% |
+
+ACC in this table comes from K-means on raw fused vectors. A dash marks a
+run that ended after joint training. Removing the joint adjacency term
+increased the mean graph vector length by about 25 times without spreading
+the winning assignments across centers. Full-graph training spread the
+assignments, but also reduced optimizer steps per epoch from 16 to one.
+Neither vector length nor center usage alone predicts final accuracy.
+
+We selected input L2 normalization for two additional DBLP seeds after
+inspecting seed 0. Each paired run used the same initialization seed,
+minibatch schedule, reconstruction objective and KL weight. We divided
+each nonzero input row by its Euclidean length before either encoder saw
+it. We kept zero rows unchanged.
+
+| DBLP seed | Baseline final ACC | L2 inputs final ACC |
+| --- | ---: | ---: |
+| 0 | 31.67% | 60.54% |
+| 1 | 33.18% | 36.90% |
+| 2 | 34.14% | 38.65% |
+| Mean ± population SD | 33.00 ± 1.01% | 45.36 ± 10.75% |
+
+After joint training, the IGAE vectors still favored a single center in
+all six runs. Yet L2 inputs raised the mean accuracy of the sharpened
+target from 30.88% to 48.77%. Final raw NMI, ARI and macro F1 increased
+from 6.15%, 6.11% and 27.75% to 22.14%, 18.38% and 41.86%, respectively.
+The size of the gain varied widely by seed. The baseline defaults remain
+unchanged. These 12 exploratory trials (32 observed stages) are distinct
+from the ten-seed paper comparison.
+
+On raw inputs, independent K-means ACC on IGAE fell from 40.58% to 31.35%
+during joint training while L2 readout of the fused vectors rose from
+64.15% to 73.47%. It then fell to 36.84% after fine-tuning. The baseline
+preserves information in vector directions up to the start of KL guidance.
+A useful next control would vary center initialization alone, separately
+from changing the geometry of all Student-t assignments as in variant C.
