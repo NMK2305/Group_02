@@ -148,8 +148,7 @@ DCRN_TEST_DATA=1 uv run --locked python -m unittest discover -v
 | Notebook in `notebooks/` | Experiment | Data | Molab | W&B |
 | --- | --- | --- | --- | --- |
 | `01_main_experiments.py` | Table 3 performance comparison | All six | Pending | Pending |
-| `02_paper_ablation.ipynb` | Table 4 correlation reduction and propagation regularization | All six | Colab | Optional |
-| `03_dual_reduction.ipynb` | Figure 5 sample and feature correlation reduction | All six | Colab | Optional |
+| `02_paper_ablation.ipynb` | Both paper ablations: Table 4 (correlation reduction and propagation regularization, part A) and Figure 5 (sample- and feature-level reduction, part B) | All six | Colab | Optional |
 | `04_readout_sensitivity.py` | Figure 6 sensitivity to the readout size K | All six | Pending | Pending |
 | `05_embedding_visualization.py` | Figure 4 t-SNE plots | DBLP, ACM | Pending | Pending |
 | `06_collapse_heatmaps.py` | Figure 1 node similarity heatmaps | ACM | Pending | Pending |

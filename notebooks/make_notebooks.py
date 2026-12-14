@@ -66,78 +66,93 @@ DISCREPANCY_MD = """## Phân tích sai lệch
 Điền sau khi có kết quả. Các nguyên nhân khả dĩ cần đối chiếu với số liệu ở trên:
 
 1. **Chi tiết backbone.** Bài DCRN dựa vào DFCN mà không mô tả lại. AE (128-256-512-20), IGAE (128-256-20), phép trộn $Z = \\beta Z_g + Z_l$, hàm kích hoạt tanh/LeakyReLU và trọng số tái tạo cấu trúc 0.1 được cài theo mô tả của DFCN, nhưng các chi tiết không được nêu có thể khác.
-2. **Siêu tham số không nêu rõ.** Số 0.1 trong $\\mathcal N(1, 0.1)$ là độ lệch chuẩn hay phương sai; nhiễu lấy một lần hay mỗi epoch (`resample_noise`); embedding dùng để bỏ cạnh theo độ tương đồng; cách hàm readout $\\mathcal R$ chia nhóm nút; learning rate và batch size khi pretrain.
-3. **DICR áp dụng lên đâu.** Eq. 4 và 7 chỉ dùng $Z^{v_1}, Z^{v_2}$; nhóm làm đúng theo công thức.
-4. **Trọng số pretrain.** Nhóm tự pretrain thay vì dùng checkpoint của tác giả.
-5. **Cách báo cáo.** Bài báo không nói lấy kết quả ở epoch nào. So bảng *final* (cách của nhóm) với bảng *best epoch* (chọn epoch bằng nhãn).
-6. **Đồ thị lớn.** Trên PUBMED và CORAFULL, nhóm tính $\\mathcal L_N$ và phần tái tạo cấu trúc trên 4096 nút ngẫu nhiên mỗi epoch, và chạy ít seed hơn.
-7. **Ngẫu nhiên và phần mềm.** Bài báo dùng PyTorch 1.8 trên RTX 3090, nhóm dùng môi trường Colab hiện tại; các phép tính trên GPU không hoàn toàn tất định."""
+2. **Công thức giảm tương quan.** Eq. 5 và 8 lấy trung bình $(S - I)^2$ trên toàn bộ ma trận, nên phần đường chéo chỉ có trọng số $1/N$. Cài đặt đúng nguyên văn công thức làm Baseline-D thấp hơn Baseline. Nhóm làm như mã gốc: lấy trung bình riêng phần đường chéo và ngoài đường chéo rồi cộng lại.
+3. **Siêu tham số không nêu rõ.** Số 0.1 trong $\\mathcal N(1, 0.1)$ là độ lệch chuẩn hay phương sai; embedding dùng để bỏ cạnh theo độ tương đồng; cách hàm readout $\\mathcal R$ chia nhóm nút; learning rate và batch size khi pretrain. Nhiễu được tạo lại mỗi epoch như mã gốc.
+4. **DICR áp dụng lên đâu.** Eq. 4 và 7 chỉ dùng $Z^{v_1}, Z^{v_2}$; nhóm làm đúng theo công thức. Mã gốc tính riêng trên $Z_{ae}$ và $Z_{igae}$ với trọng số theo từng tập dữ liệu (ví dụ $0.01\\mathcal L_N^{ae} + 10\\mathcal L_N^{igae}$ cho DBLP, ACM), không có trong bài báo.
+5. **Trọng số pretrain.** Nhóm tự pretrain thay vì dùng checkpoint của tác giả.
+6. **Cách báo cáo.** Bài báo không nói lấy kết quả ở epoch nào; mã gốc giữ epoch có ACC cao nhất theo nhãn. So bảng *final* (cách của nhóm) với bảng *best epoch*.
+7. **Đồ thị lớn.** Trên PUBMED và CORAFULL, nhóm tính $\\mathcal L_N$ và phần tái tạo cấu trúc trên 4096 nút ngẫu nhiên mỗi epoch, và chạy ít seed hơn.
+8. **Readout.** Bài báo không mô tả rõ $\\mathcal R$. Nhóm lấy trung bình trên các nhóm ngẫu nhiên cố định, mỗi nhóm khoảng N/K nút (theo Hình 3), nên $\\mathcal L_F$ phụ thuộc vào cách chia này. Đây là nguyên nhân cần xem trước tiên nếu Baseline-F lệch xa bài báo.
+9. **Ngẫu nhiên và phần mềm.** Bài báo dùng PyTorch 1.8 trên RTX 3090, nhóm dùng môi trường Colab hiện tại; các phép tính trên GPU không hoàn toàn tất định."""
 
 # ---------------------------------------------------------------- 02
 save("02_paper_ablation.ipynb", [
-    md("""# 02 — Ablation DICR và Propagated Regularization (Bảng 4 bài báo)
+    md("""# 02 — Hai ablation study của bài báo: Bảng 4 và Hình 5
 
-**Mục tiêu.** Đo đóng góp của hai thành phần chính của DCRN trên cả sáu tập dữ liệu:
+Notebook này tái hiện cả hai ablation study của bài báo. Hai phần dùng chung lần chạy: Baseline có mặt ở cả hai, và Baseline-F-S của Hình 5 chính là Baseline-D của Bảng 4.
+
+| Phần | Ablation study của bài báo | Câu hỏi |
+|---|---|---|
+| **A** | **Bảng 4** — DICR và propagated regularization | Mỗi thành phần chính đóng góp bao nhiêu? |
+| **B** | **Hình 5** — giảm tương quan mức mẫu và mức đặc trưng | Trong DICR, nhánh nào quan trọng hơn? |
+
+Sáu biến thể được chạy:
+
+| Biến thể | $\\gamma\\mathcal L_R$ | $\\mathcal L_N$ | $\\mathcal L_F$ | View | Dùng ở |
+|---|---|---|---|---|---|
+| Baseline (DFCN) | | | | một view, $(X, \\hat A)$ | Bảng 4, Hình 5 |
+| Baseline-P | ✓ | | | một view | Bảng 4 |
+| Baseline-D (= Baseline-F-S) | | ✓ | ✓ | hai view bị biến dạng | Bảng 4, Hình 5 |
+| Baseline-P-D (DCRN) | ✓ | ✓ | ✓ | hai view bị biến dạng | Bảng 4 |
+| Baseline-F | | | ✓ | hai view bị biến dạng | Hình 5 |
+| Baseline-S | | ✓ | | hai view bị biến dạng | Hình 5 |
+
+Mọi biến thể đều có $\\mathcal L_{REC} + \\lambda\\mathcal L_{KL}$.
+
+**Cấu hình** (theo phần *Parameters Setting*): Adam; lr 1e-3 cho AMAP, 1e-4 cho DBLP, 5e-5 cho ACM, 1e-5 cho CITE/PUBMED/CORAFULL; α = 0.2 (0.1 cho PUBMED); λ = 10; γ = 1e3; K = C; 400 epoch sau pretrain (AE và IGAE mỗi mạng 30 epoch, rồi ghép chung 100 epoch). Kết quả là K-means trên $Z$ sau epoch cuối, lấy trung bình qua các seed. Các biến thể trong cùng một seed dùng chung trọng số pretrain."""),
+    md("## 1. Chạy sáu biến thể trên mọi tập dữ liệu\nMỗi tập chạy xong cả sáu biến thể rồi mới sang tập tiếp theo. Các đồ thị lớn chạy lâu nhất; có thể sắp lại `DATASETS` để chạy các tập nhỏ trước."),
+    code("""DATASETS = list(PAPER_DATASETS)
+ALL_VARIANTS = {**TABLE4_VARIANTS, 'Baseline-F': FIG5_VARIANTS['Baseline-F'], 'Baseline-S': FIG5_VARIANTS['Baseline-S']}
+display(pd.DataFrame({'số seed': SEEDS}).T[DATASETS])
+runs = {ds: run_variants(ds, ALL_VARIANTS, **SMOKE) for ds in DATASETS}
+
+# Tách kết quả theo từng ablation study của bài báo.
+table4 = {ds: {v: r[v] for v in TABLE4_VARIANTS} for ds, r in runs.items()}
+fig5 = {ds: {'Baseline': r['Baseline'], 'Baseline-F': r['Baseline-F'],
+             'Baseline-S': r['Baseline-S'], 'Baseline-F-S': r['Baseline-D']} for ds, r in runs.items()}"""),
+
+    md("""---
+# Phần A — Ablation Bảng 4: DICR và propagated regularization
+
 - **D**: Dual Information Correlation Reduction, $\\mathcal L_N + \\mathcal L_F$ (Eq. 5, 8);
 - **P**: propagated regularization, $\\gamma\\mathcal L_R = \\gamma\\,JSD(Z, \\tilde A Z)$ (Eq. 10).
 
-| Biến thể | $\\mathcal L_{REC} + \\lambda\\mathcal L_{KL}$ | $\\gamma\\mathcal L_R$ | $\\mathcal L_N + \\mathcal L_F$ | View |
-|---|---|---|---|---|
-| Baseline (DFCN) | ✓ | | | một view, $(X, \\hat A)$ |
-| Baseline-P | ✓ | ✓ | | một view |
-| Baseline-D | ✓ | | ✓ | hai view bị biến dạng |
-| Baseline-P-D (DCRN) | ✓ | ✓ | ✓ | hai view bị biến dạng |
-
-Baseline của bài báo là DFCN, mã hoá đồ thị gốc một lần. DICR cần hai view nên các biến thể -D dùng Graph Distortion Module.
-
-**Cấu hình** (theo phần *Parameters Setting*): Adam; lr 1e-3 cho AMAP, 1e-4 cho DBLP, 5e-5 cho ACM, 1e-5 cho CITE/PUBMED/CORAFULL; α = 0.2 (0.1 cho PUBMED); λ = 10; γ = 1e3; K = C; 400 epoch sau pretrain (AE và IGAE mỗi mạng 30 epoch, rồi ghép chung 100 epoch). Kết quả là K-means trên $Z$ sau epoch cuối, lấy trung bình qua các seed. Các biến thể trong cùng một seed dùng chung trọng số pretrain."""),
-    md("## 1. Chạy mọi biến thể trên mọi tập dữ liệu\nCác đồ thị lớn chạy lâu nhất; có thể sắp lại `DATASETS` để chạy các tập nhỏ trước."),
-    code("""DATASETS = list(PAPER_DATASETS)
-display(pd.DataFrame({'số seed': SEEDS}).T[DATASETS])
-results = {ds: run_variants(ds, TABLE4_VARIANTS, **SMOKE) for ds in DATASETS}"""),
-    md("## 2. Kết quả của nhóm theo bố cục Bảng 4"),
-    code("""for ds, res in results.items():
+Baseline của bài báo là DFCN, mã hoá đồ thị gốc một lần. DICR cần hai view nên các biến thể -D dùng Graph Distortion Module."""),
+    md("## A.1 Kết quả của nhóm theo bố cục Bảng 4"),
+    code("""for ds, res in table4.items():
     display(Markdown(f'**{ds.upper()}**')); display(report.wide_table(res))"""),
-    md("## 3. So sánh với bài báo và độ lệch tương đối\nĐộ lệch tương đối = (nhóm − bài báo) / bài báo × 100."),
-    code("""cmp = pd.concat({ds: report.comparison_table(res, report.PAPER_TABLE4[ds]) for ds, res in results.items()})
-display(cmp)"""),
-    md("""### 3.1 Báo cáo theo epoch tốt nhất (chỉ để thảo luận)
-Nhiều mã nguồn phân cụm đồ thị báo cáo epoch có ACC cao nhất, tức là dùng nhãn để chọn epoch. Bảng này cho biết cách báo cáo đó giải thích được bao nhiêu phần chênh lệch. Đây không phải kết quả hợp lệ cho bài toán không giám sát."""),
-    code("""display(pd.concat({ds: report.comparison_table(res, report.PAPER_TABLE4[ds], 'best') for ds, res in results.items()}))"""),
-    md("## 4. Mức tăng so với Baseline (điểm %)\nBài báo báo cáo P tăng 0.5–1.0 và D tăng 3.63 ACC trên DBLP."),
+    md("## A.2 So sánh với Bảng 4 và độ lệch tương đối\nĐộ lệch tương đối = (nhóm − bài báo) / bài báo × 100."),
+    code("""display(pd.concat({ds: report.comparison_table(res, report.PAPER_TABLE4[ds]) for ds, res in table4.items()}))"""),
+    md("""### A.2.1 Báo cáo theo epoch tốt nhất (chỉ để thảo luận)
+Mã gốc của tác giả báo cáo epoch có ACC cao nhất, tức là dùng nhãn để chọn epoch. Bảng này cho biết cách báo cáo đó giải thích được bao nhiêu phần chênh lệch. Đây không phải kết quả hợp lệ cho bài toán không giám sát."""),
+    code("""display(pd.concat({ds: report.comparison_table(res, report.PAPER_TABLE4[ds], 'best') for ds, res in table4.items()}))"""),
+    md("## A.3 Mức tăng so với Baseline (điểm %)\nBài báo báo cáo P tăng 0.5–1.0 và D tăng 3.63 ACC trên DBLP."),
     code("""gain = {}
-for ds, res in results.items():
+for ds, res in table4.items():
     base = summarize(res['Baseline'])
     gain[ds] = pd.DataFrame({v: {m: summarize(r)[m][0] - base[m][0] for m in base} for v, r in res.items() if v != 'Baseline'})
 display(pd.concat(gain).round(2))"""),
-    md("## 5. Biểu đồ"),
-    code("""for ds, res in results.items():
+    md("## A.4 Biểu đồ Bảng 4"),
+    code("""for ds, res in table4.items():
     report.bar_chart(res, f'Ablation Bảng 4 — {ds.upper()}'); plt.show()
-report.curve_chart(results['dblp'], 'ACC', 'DBLP — ACC theo epoch'); plt.show()"""),
-    md(DISCREPANCY_MD),
-])
+report.curve_chart(table4['dblp'], 'ACC', 'Bảng 4, DBLP — ACC theo epoch'); plt.show()"""),
 
-# ---------------------------------------------------------------- 03
-save("03_dual_reduction.ipynb", [
-    md("""# 03 — Giảm tương quan mức mẫu và mức đặc trưng (Hình 5 bài báo)
+    md("""---
+# Phần B — Ablation Hình 5: giảm tương quan mức mẫu và mức đặc trưng
 
-**Mục tiêu.** Tách riêng hai nhánh của DICR:
-- **S**: giảm tương quan mức mẫu $\\mathcal L_N = \\frac{1}{N^2}\\sum(S^{\\mathcal N} - I)^2$ với $S^{\\mathcal N}_{ij} = \\cos(Z^{v_1}_i, Z^{v_2}_j)$;
-- **F**: giảm tương quan mức đặc trưng $\\mathcal L_F = \\frac{1}{d^2}\\sum(S^{\\mathcal F} - I)^2$ trên readout $\\tilde Z^{v_k} = \\mathcal R((Z^{v_k})^T) \\in \\mathbb R^{d \\times K}$.
+Tách riêng hai nhánh của DICR:
+- **S**: giảm tương quan mức mẫu $\\mathcal L_N$ trên $S^{\\mathcal N}_{ij} = \\cos(Z^{v_1}_i, Z^{v_2}_j)$ (Eq. 4, 5);
+- **F**: giảm tương quan mức đặc trưng $\\mathcal L_F$ trên readout $\\tilde Z^{v_k} = \\mathcal R((Z^{v_k})^T) \\in \\mathbb R^{d \\times K}$ (Eq. 6–8).
 
-Các biến thể: Baseline, Baseline-F, Baseline-S và Baseline-F-S (= Baseline-D của notebook 02, lấy lại từ cache). Như trong bài, không biến thể nào dùng $\\mathcal L_R$.
-
-Hình 5 không in số liệu. Phần văn bản của bài nêu: Baseline-F kém hơn Baseline trên DBLP và CORAFULL, Baseline-S tốt hơn Baseline trên mọi tập (+3.60 ACC trên DBLP), và Baseline-F-S tốt nhất. Nhóm so sánh các xu hướng này và các giá trị lấy được từ Bảng 4."""),
-    md("## 1. Chạy"),
-    code("""DATASETS = list(PAPER_DATASETS)
-results = {ds: run_variants(ds, FIG5_VARIANTS, **SMOKE) for ds in DATASETS}"""),
-    md("## 2. Kết quả và so sánh"),
-    code("""for ds, res in results.items():
+Như trong bài, không biến thể nào ở phần này dùng $\\mathcal L_R$. Hình 5 không in số liệu. Phần văn bản của bài nêu: Baseline-F kém hơn Baseline trên DBLP và CORAFULL, Baseline-S tốt hơn Baseline trên mọi tập (+3.60 ACC trên DBLP), và Baseline-F-S tốt nhất. Nhóm so sánh các xu hướng này và các giá trị lấy được từ Bảng 4."""),
+    md("## B.1 Kết quả và so sánh với Hình 5"),
+    code("""for ds, res in fig5.items():
     display(Markdown(f'**{ds.upper()}**')); display(report.wide_table(res))
-display(pd.concat({ds: report.comparison_table(res, report.PAPER_FIG5[ds]) for ds, res in results.items()}))"""),
-    code("""for ds, res in results.items():
+display(pd.concat({ds: report.comparison_table(res, report.PAPER_FIG5[ds]) for ds, res in fig5.items()}))"""),
+    md("## B.2 Biểu đồ Hình 5"),
+    code("""for ds, res in fig5.items():
     report.bar_chart(res, f'Ablation Hình 5 — {ds.upper()}'); plt.show()"""),
-    md("""## 3. Kiểm tra các nhận định định tính của bài báo
+    md("""## B.3 Kiểm tra các nhận định định tính của Hình 5
 Mỗi ô là True khi ACC trung bình của nhóm khớp với nhận định."""),
     code("""acc = lambda res, v: summarize(res[v])['ACC'][0]
 claims = pd.DataFrame({ds: {
@@ -145,10 +160,10 @@ claims = pd.DataFrame({ds: {
     'F-S ≥ S': acc(r, 'Baseline-F-S') >= acc(r, 'Baseline-S'),
     'F-S ≥ F': acc(r, 'Baseline-F-S') >= acc(r, 'Baseline-F'),
     'F < Baseline (bài báo: chỉ DBLP, CORAFULL)': acc(r, 'Baseline-F') < acc(r, 'Baseline'),
-} for ds, r in results.items()})
+} for ds, r in fig5.items()})
 display(claims)"""),
-    md(DISCREPANCY_MD + """
-8. **Readout.** Bài báo không mô tả rõ $\\mathcal R$. Nhóm lấy trung bình trên các nhóm ngẫu nhiên cố định, mỗi nhóm khoảng N/K nút (theo Hình 3), nên $\\mathcal L_F$ phụ thuộc vào cách chia này. Đây là nguyên nhân cần xem trước tiên nếu Baseline-F lệch xa bài báo."""),
+
+    md("---\n" + DISCREPANCY_MD),
 ])
 
 # ---------------------------------------------------------------- 08
