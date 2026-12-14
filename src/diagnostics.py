@@ -179,38 +179,11 @@ def study_variants(*, center_study=False, refresh_study=False):
     return PLAN["center_variants" if center_study else "variants"]
 
 
-def run_diagnostics(
-    dataset: str,
-    seed: int,
-    *,
-    variants=None,
-    device="cpu",
-    output=DEFAULT_OUTPUT,
-    smoke=False,
-    offline=False,
-    center_study=False,
-    refresh_study=False,
-):
-    """Yield one JSON-compatible result per requested training variant.
-
-    All variants for a dataset and seed load the same raw-feature checkpoint.
-    Smoke runs use a separate path and one epoch per stage. The CLI and
-    notebook both use this entry point. B is A's L2 readout, not another fit.
-    Set center_study to compare center initialization and Student-t geometry
-    independently. Set refresh_study to change only J's target interval.
-    These trials use separate output paths and W&B groups.
-    """
-    dataset = dataset.lower()
+def prepare_diagnostics(dataset, seed, *, device="cpu", smoke=False, offline=False):
+    """Load a verified graph and return its base config, checkpoint path and metadata."""
     if not 0 <= seed < 2**32:
         raise ValueError("The seed must be an unsigned 32-bit integer")
     spec = DATASETS[dataset]
-    options = study_variants(center_study=center_study, refresh_study=refresh_study)
-    study = "refresh" if refresh_study else "centers" if center_study else None
-    selected = list(options) if variants is None else list(dict.fromkeys(variants))
-    if not selected or set(selected) - options.keys():
-        raise ValueError(f"Choose variants from {list(options)}")
-    if study:
-        output = Path(output) / study
     graph = load_dataset(dataset, offline=offline)
     base = TrainConfig(
         **PLAN["pretrain"], lr=PLAN["learning_rates"][dataset], finetune_epochs=0
@@ -236,6 +209,42 @@ def run_diagnostics(
         "python": platform.python_version(),
         "pretrain": asdict(base),
     }
+    return graph, base, checkpoint, metadata
+
+
+def run_diagnostics(
+    dataset: str,
+    seed: int,
+    *,
+    variants=None,
+    device="cpu",
+    output=DEFAULT_OUTPUT,
+    smoke=False,
+    offline=False,
+    center_study=False,
+    refresh_study=False,
+):
+    """Yield one JSON-compatible result per requested training variant.
+
+    All variants for a dataset and seed load the same raw-feature checkpoint.
+    Smoke runs use a separate path and one epoch per stage. The CLI and
+    notebook both use this entry point. B is A's L2 readout, not another fit.
+    Set center_study to compare center initialization and Student-t geometry
+    independently. Set refresh_study to change only J's target interval.
+    These trials use separate output paths and W&B groups.
+    """
+    dataset = dataset.lower()
+    options = study_variants(center_study=center_study, refresh_study=refresh_study)
+    study = "refresh" if refresh_study else "centers" if center_study else None
+    selected = list(options) if variants is None else list(dict.fromkeys(variants))
+    if not selected or set(selected) - options.keys():
+        raise ValueError(f"Choose variants from {list(options)}")
+    if study:
+        output = Path(output) / study
+    graph, base, checkpoint, metadata = prepare_diagnostics(
+        dataset, seed, device=device, smoke=smoke, offline=offline
+    )
+    tag = metadata["mode"]
     if study:
         metadata["study"] = study
     x, adj = graph_tensors(graph.features, graph.adjacency, device=device)

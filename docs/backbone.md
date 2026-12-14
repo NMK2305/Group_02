@@ -525,3 +525,87 @@ This exploratory comparison used three previously inspected DBLP seeds.
 The 25-epoch interval is a candidate for a fixed comparison against J1
 on independent seeds and ACM. The results do not establish an optimal
 interval, and the default training schedule remains unchanged.
+
+## When to stop J4
+
+The earlier DBLP results suggested that J4 could lose accuracy after epoch
+100. Seeds 0–2 informed that hypothesis. We fixed the
+[stopping rules](../configs/dfcn_stopping.json) before running the comparison
+and evaluated seeds 3–9 separately. These are new initializations of the
+same graph. The first three runs reproduced the earlier J4 checkpoint hashes
+and all 200 epochs of losses exactly.
+
+### How we chose epochs
+
+We trained J4 once per seed through epoch 200, keeping its 25-epoch target
+refresh interval. Each rule saw the same training history up to its own
+stopping time. We saved fused embeddings every five epochs, then applied
+the rules before using any labels for evaluation.
+
+- The two fixed rules select epoch 100 or 200.
+- Starting at epoch 50, the two loss rules track trailing 25-epoch means
+  of reconstruction loss or total training loss. An improvement must exceed
+  0.5% relative to the previous best. After 25 epochs without an improvement,
+  each rule selects the embedding from its last qualifying epoch. It also
+  uses that embedding if training reaches the cap. Both use training losses
+  without a validation split.
+- Starting at epoch 50, the stability rule compares each node's highest
+  probability Student-t center with its center five epochs earlier. The
+  learned center IDs persist across checks. Three consecutive checks must
+  each have every center occupied and at most 0.5% of nodes changing IDs.
+  Otherwise the rule runs up to epoch 200.
+
+### DBLP results
+
+The table reports K-means scores in percent across ten seeds, with population
+standard deviations for raw ACC. We used 20 K-means initializations. Raw
+fused embeddings are the primary evaluation. L2 ACC uses the same embeddings
+after normalizing each row to unit length. Stop and selected are mean epochs
+for the decision and the embedding evaluated, respectively.
+
+| Rule | Stop | Selected | Raw ACC ± SD | Raw NMI | Raw ARI | Raw macro F1 | L2 ACC |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fixed 100 | 100 | 100 | 71.26 ± 5.00 | 39.25 | 41.71 | 70.47 | 72.42 |
+| Fixed 200 | 200 | 200 | 64.55 ± 7.39 | 35.40 | 34.95 | 63.65 | 66.99 |
+| Reconstruction loss | 75 | 50 | 68.33 ± 3.72 | 37.08 | 34.68 | 68.25 | 73.45 |
+| Assignment stability | 121 | 121 | 67.82 ± 6.92 | 37.23 | 37.91 | 67.07 | 71.01 |
+| Total loss | 75 | 50 | 68.33 ± 3.72 | 37.08 | 34.68 | 68.25 | 73.45 |
+
+Epoch 100 beat epoch 200 on all four raw metrics for every seed. On seeds
+3–9, raw ACC increased from 62.13 ± 5.27% to 69.43 ± 4.76%, a paired gain
+of 7.30 percentage points. The gains ranged from 1.33 to 18.68 points.
+The earlier three seeds reached 75.54% at epoch 100, so relying on them
+alone would have overstated average performance.
+
+Both moving losses rose between epochs 50 and 75 on every seed. Both rules
+therefore selected the first eligible embedding each time. Their identical
+scores reflect the same decision. They gave the highest mean L2 ACC, while
+raw ACC peaked among the tested rules at fixed epoch 100. This reversal
+makes the choice of embedding normalization important to report. Stability
+triggered between epochs 95 and 170. For seed 8 it triggered at 170 with
+57.83% raw ACC, down from 66.58% at epoch 100. Stable center assignments
+can still disagree with the reference classes.
+
+This is a DBLP backbone diagnostic. The shorter schedule changes the
+200-epoch protocol, and the training defaults remain unchanged. All runs
+completed 200 epochs, so the comparison measures no wall-clock savings.
+A useful next check is to freeze both fixed schedules and compare them on ACM.
+
+### Reproduce and audit
+
+Run the [marimo notebook](../notebooks/00_early_stopping.py) in pilot mode
+on CPU or use the following command from the repository root.
+
+```bash
+OMP_NUM_THREADS=1 uv run --locked python -m scripts.diagnose_stopping \
+  --dataset dblp --seeds 0 1 2 3 4 5 6 7 8 9 --threads 1 --wandb offline
+```
+
+Results go to `results/dfcn_diagnostics/stopping/pilot/dblp/` by default.
+Use `--output` to choose a separate root. The [summary](../results/summaries/dfcn_stopping_summary.csv)
+separates all, prior and new seeds. The [50 selections](../results/summaries/dfcn_stopping.csv)
+store unrounded metric fractions, checkpoint hashes and offline W&B IDs.
+The [400 checks](../results/summaries/dfcn_stopping_checks.csv) contain
+all inputs needed to replay the decisions per seed. We verified the exported
+decisions and matched the scores to ten local W&B runs in group
+`dfcn-stopping`, each with 200 history entries.

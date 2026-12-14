@@ -1,0 +1,12 @@
+{
+  "variant": "J4",
+  "epochs": 200,
+  "fixed_short": 100,
+  "check_every": 5,
+  "warmup": 50,
+  "loss_window": 25,
+  "patience": 25,
+  "relative_improvement": 0.005,
+  "max_change": 0.005,
+  "stable_checks": 3
+}

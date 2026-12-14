@@ -254,6 +254,13 @@ a frozen target. Open `uv run --locked marimo edit notebooks/00_target_refresh.p
 or inspect the [five schedules](results/summaries/dfcn_refresh_summary.csv)
 and [per-seed target measurements](results/summaries/dfcn_refresh.csv).
 
+The [J4 stopping study](docs/backbone.md#when-to-stop-j4) compares five
+rules on ten DBLP seeds. Open the [CPU/CUDA notebook](notebooks/00_early_stopping.py)
+with `uv run --locked marimo edit notebooks/00_early_stopping.py`. See the
+[summary](results/summaries/dfcn_stopping_summary.csv),
+[per-seed scores and offline W&B IDs](results/summaries/dfcn_stopping.csv)
+and [inputs to each decision](results/summaries/dfcn_stopping_checks.csv).
+
 ## Planned experiments
 
 | Notebook in `notebooks/` | Experiment | Data | Molab | W&B |
