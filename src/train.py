@@ -34,7 +34,7 @@ class TrainConfig:
     lr: float = 1e-4
     adjacency_weight: float = 0.1
     kl_weight: float = 10.0
-    target_interval: int = 1
+    target_interval: int | None = 1
     n_init: int = 20
     mean_losses: bool = False
     batch_size: int | None = None
@@ -60,7 +60,9 @@ class TrainConfig:
             raise ValueError("Epoch counts must be nonnegative")
         if self.batch_size is not None and self.batch_size < 1:
             raise ValueError("batch_size must be positive or None")
-        if self.target_interval < 1 or self.n_init < 1:
+        if (
+            self.target_interval is not None and self.target_interval < 1
+        ) or self.n_init < 1:
             raise ValueError("target_interval and n_init must be positive")
         if not isfinite(self.lr) or self.lr <= 0:
             raise ValueError("lr must be finite and positive")
@@ -263,6 +265,7 @@ def fine_tune(
     *,
     seed: int,
     probe: Callable[[int, Tensor, Tensor], None] | None = None,
+    on_target: Callable[[int, Tensor], None] | None = None,
 ) -> dict[str, list[float]]:
     """Optimize pretrained DFCN, refreshing frozen targets every T epochs.
 
@@ -270,6 +273,8 @@ def fine_tune(
     Return epoch means of total loss and both unweighted terms. An optional
     probe sees the zero-based epoch and first batch's reconstruction and
     weighted KL before the update. It must preserve the computation graph.
+    on_target receives the zero-based epoch and a read-only full target at
+    each construction. A None interval freezes the initial target.
     """
     model.train()
     generator = torch.Generator().manual_seed(seed + 1)
@@ -282,7 +287,9 @@ def fine_tune(
     )
     target = None
     for epoch in range(config.finetune_epochs):
-        refresh = epoch % config.target_interval == 0
+        refresh = epoch == 0 or (
+            config.target_interval is not None and epoch % config.target_interval == 0
+        )
         losses = []
         for ids, xb, ab in _batches(x, adj, config.batch_size, generator):
             output = model(xb, ab)
@@ -295,6 +302,8 @@ def fine_tune(
                             z, model.centers, unit_vectors=config.unit_guidance
                         )
                     )
+                    if on_target is not None:
+                        on_target(epoch, target)
                 refresh = False
             rec = _reconstruction(output, xb, ab, config)
             kl = rec.new_zeros(())

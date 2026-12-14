@@ -227,3 +227,91 @@ class DiagnosticTests(unittest.TestCase):
             )
             np.testing.assert_array_equal(original[0][2], observed[0][2])
             self.assertEqual(original[1:], observed[1:])
+
+    def test_refresh_schedule_and_frozen_target(self):
+        cfg = replace(self.cfg, batch_size=5, finetune_epochs=6, unit_init=True)
+        for interval, expected in ((1, list(range(6))), (2, [0, 2, 4]), (None, [0])):
+            builds, stats = [], {}
+            diagnostics._trial(
+                deepcopy(self.model),
+                self.x,
+                self.adj,
+                replace(cfg, target_interval=interval),
+                2,
+                range(6),
+                center_stats=stats,
+                refresh_epochs=builds,
+            )
+            self.assertEqual(builds, expected)
+            for epoch, snapshot in stats.items():
+                active = max(t for t in expected if t <= epoch)
+                self.assertEqual(snapshot["active_epoch"], active)
+                np.testing.assert_array_equal(
+                    snapshot["active_ids"], stats[active]["target_ids"]
+                )
+                self.assertEqual(
+                    snapshot["active_confidence"], stats[active]["target_confidence"]
+                )
+                if epoch in builds:
+                    self.assertEqual(snapshot["target_disagreement"], 0)
+
+    def test_refresh_study_summary_and_logging(self):
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(diagnostics, "PROJECT", Path(directory)),
+            patch.object(diagnostics, "load_dataset", return_value=self.graph),
+        ):
+            records = list(
+                diagnostics.run_diagnostics(
+                    "dblp", 2, smoke=True, output=directory, refresh_study=True
+                )
+            )
+            self.assertEqual(len(records), 5)
+            self.assertEqual(len(diagnostics.refresh_summary(records)), 10)
+            self.assertEqual(
+                diagnostics.refresh_summary(records)[-1]["target_interval"], "frozen"
+            )
+            original = next(
+                diagnostics.run_diagnostics(
+                    "dblp",
+                    2,
+                    smoke=True,
+                    output=directory,
+                    center_study=True,
+                    variants=["J"],
+                )
+            )
+            for r in records:
+                self.assertEqual(r["losses"], original["losses"])
+                self.assertEqual(r["checkpoint_sha256"], original["checkpoint_sha256"])
+                self.assertEqual(r["refresh_epochs"], [0])
+                self.assertEqual(
+                    r["scores"]["1"]["active_acc"], r["scores"]["0"]["target_acc"]
+                )
+                self.assertNotIn("active_ids", r["scores"]["1"])
+                self.assertTrue(
+                    (
+                        Path(directory)
+                        / "refresh/smoke/dblp/seed-2"
+                        / (r["variant"] + ".json")
+                    ).exists()
+                )
+            with self.assertRaises(ValueError):
+                diagnostics.refresh_summary(records[:-1])
+            with self.assertRaisesRegex(ValueError, "construction"):
+                diagnostics.refresh_summary(
+                    [*records[:-1], dict(records[-1], refresh_epochs=[0, 1])]
+                )
+            with self.assertRaisesRegex(ValueError, "only one study"):
+                diagnostics.study_variants(center_study=True, refresh_study=True)
+            rows = list(csv.DictReader(diagnostics.summary_csv(records).splitlines()))
+            self.assertEqual(rows[-1]["target_interval"], "frozen")
+            self.assertEqual(rows[-1]["active_epoch"], "0")
+            with patch("wandb.init") as init:
+                diagnostics.log_diagnostic(records[-1])
+                self.assertEqual(init.call_args.kwargs["group"], "dfcn-refresh")
+                calls = init.return_value.__enter__.return_value.log.call_args_list
+                self.assertEqual(
+                    [c.args[0]["refresh/target_built"] for c in calls], [1, 0]
+                )
+                self.assertIn("refresh/active_acc", calls[-1].args[0])

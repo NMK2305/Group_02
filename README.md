@@ -248,6 +248,12 @@ the same checkpoints. Open it with
 See the [paired results](results/summaries/dfcn_centers_summary.csv)
 and [per-seed observations with offline W&B run IDs](results/summaries/dfcn_centers.csv).
 
+The [target refresh study](docs/backbone.md#target-refresh-frequency) keeps
+variant J's initialization fixed and compares four refresh intervals with
+a frozen target. Open `uv run --locked marimo edit notebooks/00_target_refresh.py`
+or inspect the [five schedules](results/summaries/dfcn_refresh_summary.csv)
+and [per-seed target measurements](results/summaries/dfcn_refresh.csv).
+
 ## Planned experiments
 
 | Notebook in `notebooks/` | Experiment | Data | Molab | W&B |

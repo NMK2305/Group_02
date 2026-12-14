@@ -16,6 +16,7 @@
   },
   "epochs": 200,
   "observe_after": [0, 1, 5, 25, 100],
+  "refresh_intervals": {"J1": 1, "J2": 5, "J3": 10, "J4": 25, "J5": null},
   "center_variants": {
     "A": {"unit_init": false, "unit_guidance": false},
     "J": {"unit_init": true, "unit_guidance": false},

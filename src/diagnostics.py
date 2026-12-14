@@ -35,6 +35,12 @@ CENTER_METRICS = (
     "igae_largest_share",
     "center_norm",
 )
+REFRESH_METRICS = (
+    "active_epoch",
+    "active_acc",
+    "active_confidence",
+    "target_disagreement",
+)
 
 
 def _digest(path: Path) -> str:
@@ -92,7 +98,9 @@ def _center_snapshot(encoded, centers, unit_guidance):
     }
 
 
-def _trial(model, x, adj, config, seed, observations, *, center_stats=None):
+def _trial(
+    model, x, adj, config, seed, observations, *, center_stats=None, refresh_epochs=None
+):
     """Run the fixed schedule without labels, capturing predeclared diagnostic snapshots."""
     if config.normalize_initialization:
         initialize_centers(model, x, adj, config, seed=seed)
@@ -102,6 +110,12 @@ def _trial(model, x, adj, config, seed, observations, *, center_stats=None):
         for p in module.parameters()
     ]
     embeddings, gradients = {}, {}
+    active = None
+
+    def on_target(epoch, target):
+        nonlocal active
+        refresh_epochs.append(epoch)
+        active = target
 
     @torch.no_grad()
     def snapshot(epoch):
@@ -111,6 +125,15 @@ def _trial(model, x, adj, config, seed, observations, *, center_stats=None):
             center_stats[epoch] = _center_snapshot(
                 encoded, model.centers, config.unit_guidance
             )
+            if active is not None:
+                stats = center_stats[epoch]
+                used = active.argmax(1).cpu().numpy()
+                stats.update(
+                    active_ids=used,
+                    active_epoch=refresh_epochs[-1],
+                    active_confidence=active.amax(1).mean().item(),
+                    target_disagreement=float(np.mean(used != stats["target_ids"])),
+                )
 
     def probe(epoch, rec, weighted_kl):
         if epoch in observations:
@@ -120,7 +143,15 @@ def _trial(model, x, adj, config, seed, observations, *, center_stats=None):
             }
             snapshot(epoch)
 
-    history = fine_tune(model, x, adj, config, seed=seed, probe=probe)
+    history = fine_tune(
+        model,
+        x,
+        adj,
+        config,
+        seed=seed,
+        probe=probe,
+        on_target=on_target if refresh_epochs is not None else None,
+    )
     snapshot(config.finetune_epochs)
     return embeddings, gradients, history
 
@@ -136,6 +167,18 @@ def _scores(z, graph, seed, n_init):
     return scores
 
 
+def study_variants(*, center_study=False, refresh_study=False):
+    """Resolve one study's configuration overrides, using J for every refresh trial."""
+    if center_study and refresh_study:
+        raise ValueError("Select only one study")
+    if refresh_study:
+        return {
+            code: {**PLAN["center_variants"]["J"], "target_interval": interval}
+            for code, interval in PLAN["refresh_intervals"].items()
+        }
+    return PLAN["center_variants" if center_study else "variants"]
+
+
 def run_diagnostics(
     dataset: str,
     seed: int,
@@ -146,6 +189,7 @@ def run_diagnostics(
     smoke=False,
     offline=False,
     center_study=False,
+    refresh_study=False,
 ):
     """Yield one JSON-compatible result per requested training variant.
 
@@ -153,18 +197,20 @@ def run_diagnostics(
     Smoke runs use a separate path and one epoch per stage. The CLI and
     notebook both use this entry point. B is A's L2 readout, not another fit.
     Set center_study to compare center initialization and Student-t geometry
-    independently. These trials use separate output paths and W&B groups.
+    independently. Set refresh_study to change only J's target interval.
+    These trials use separate output paths and W&B groups.
     """
     dataset = dataset.lower()
     if not 0 <= seed < 2**32:
         raise ValueError("The seed must be an unsigned 32-bit integer")
     spec = DATASETS[dataset]
-    options = PLAN["center_variants" if center_study else "variants"]
+    options = study_variants(center_study=center_study, refresh_study=refresh_study)
+    study = "refresh" if refresh_study else "centers" if center_study else None
     selected = list(options) if variants is None else list(dict.fromkeys(variants))
     if not selected or set(selected) - options.keys():
         raise ValueError(f"Choose variants from {list(options)}")
-    if center_study:
-        output = Path(output) / "centers"
+    if study:
+        output = Path(output) / study
     graph = load_dataset(dataset, offline=offline)
     base = TrainConfig(
         **PLAN["pretrain"], lr=PLAN["learning_rates"][dataset], finetune_epochs=0
@@ -190,8 +236,8 @@ def run_diagnostics(
         "python": platform.python_version(),
         "pretrain": asdict(base),
     }
-    if center_study:
-        metadata["study"] = "centers"
+    if study:
+        metadata["study"] = study
     x, adj = graph_tensors(graph.features, graph.adjacency, device=device)
     for variant in selected:
         config = replace(
@@ -200,7 +246,8 @@ def run_diagnostics(
             **options[variant],
         )
         model = load_pretrained(checkpoint, device=device)
-        center_stats = {} if center_study else None
+        center_stats = {} if study else None
+        refresh_epochs = [] if refresh_study else None
         snapshots, gradients, losses = _trial(
             model,
             x,
@@ -209,6 +256,7 @@ def run_diagnostics(
             seed,
             PLAN["observe_after"],
             center_stats=center_stats,
+            refresh_epochs=refresh_epochs,
         )
         scores = {
             str(epoch): _scores(z, graph, seed, config.n_init)
@@ -217,6 +265,10 @@ def run_diagnostics(
         if center_stats is not None:
             for epoch, stats in center_stats.items():
                 target = evaluate_clustering(graph.labels, stats.pop("target_ids"))
+                if refresh_study:
+                    stats["active_acc"] = evaluate_clustering(
+                        graph.labels, stats.pop("active_ids")
+                    )["acc"]
                 scores[str(epoch)].update(stats, target_acc=target["acc"])
         result = {
             **metadata,
@@ -226,6 +278,8 @@ def run_diagnostics(
             "gradients": {str(k): v for k, v in gradients.items()},
             "losses": losses,
         }
+        if refresh_study:
+            result["refresh_epochs"] = refresh_epochs
         path = Path(output) / tag / dataset / f"seed-{seed}" / f"{variant}.json"
         with atomic_output(path) as tmp:
             tmp.write_text(json.dumps(result, allow_nan=False) + "\n")
@@ -265,17 +319,36 @@ def center_summary(trials):
     Require each seed to have all four variants from the same checkpoint.
     Compare the raw readout by default and include the L2 readout separately.
     """
-    variants = PLAN["center_variants"]
+    return _paired_summary(trials, "centers", PLAN["center_variants"])
+
+
+def refresh_summary(trials):
+    """Validate actual target construction epochs and summarize all five J schedules."""
+    trials = list(trials)
+    for trial in trials:
+        epochs = trial["config"]["finetune_epochs"]
+        interval = trial["config"]["target_interval"]
+        expected = list(range(0, epochs, interval)) if interval is not None else [0]
+        if trial["refresh_epochs"] != expected:
+            raise ValueError("Unexpected target construction epochs")
+        for epoch, scores in trial["scores"].items():
+            if scores["active_epoch"] != max(e for e in expected if e <= int(epoch)):
+                raise ValueError("Active target does not match the refresh schedule")
+    return _paired_summary(trials, "refresh", study_variants(refresh_study=True))
+
+
+def _paired_summary(trials, study, variants):
+    """Require matched settings, checkpoints and complete seed coverage per variant."""
     groups = {code: [] for code in variants}
     checkpoints = {}
     common = None
     for trial in trials:
         seed, code = trial["seed"], trial["variant"]
-        if trial.get("study") != "centers" or code not in variants:
-            raise ValueError("Expected center-study trials")
+        if trial.get("study") != study or code not in variants:
+            raise ValueError(f"Expected {study} trials")
         config = trial["config"].copy()
         if any(config.pop(k) != v for k, v in variants[code].items()):
-            raise ValueError("Incorrect center settings for variant")
+            raise ValueError("Incorrect settings for variant")
         settings = (
             trial["dataset"],
             trial["dataset_sha256"],
@@ -286,7 +359,7 @@ def center_summary(trials):
             config,
         )
         if common is not None and settings != common:
-            raise ValueError("Center trials have different data or training settings")
+            raise ValueError("Paired trials have different data or training settings")
         common = settings
         digest = trial["checkpoint_sha256"]
         if checkpoints.setdefault(seed, digest) != digest:
@@ -309,6 +382,9 @@ def center_summary(trials):
                 "readout": readout,
                 "seeds": len(group),
             }
+            if study == "refresh":
+                row["target_interval"] = row["target_interval"] or "frozen"
+                row["target_builds"] = len(group[0]["refresh_epochs"])
             for metric, stats in summary.items():
                 for stat in ("mean", "std"):
                     row[f"{metric}_{stat}_pct"] = round(100 * stats[stat], 2)
@@ -341,12 +417,18 @@ def summary_csv(results):
                 rec_grad=gradients.get("reconstruction"),
                 weighted_kl_grad=gradients.get("weighted_kl"),
             )
-            if trial.get("study") == "centers":
+            if trial.get("study") in ("centers", "refresh"):
                 row.update(
                     unit_init=trial["config"]["unit_init"],
                     unit_guidance=trial["config"]["unit_guidance"],
                     wandb_id=trial.get("wandb_id"),
                     **{key: scores[key] for key in CENTER_METRICS},
+                )
+            if trial.get("study") == "refresh":
+                row.update(
+                    target_interval=trial["config"]["target_interval"] or "frozen",
+                    target_builds=len(trial["refresh_epochs"]),
+                    **{key: scores[key] for key in REFRESH_METRICS},
                 )
             for kind in ("raw", "l2"):
                 row.update({f"{kind}_{k}": v for k, v in scores[kind].items()})
@@ -367,11 +449,11 @@ def log_diagnostic(result, *, mode="offline", project="dcrn-reproduction"):
         k: v for k, v in result.items() if k not in ("scores", "gradients", "losses")
     }
     name = f"dfcn-{result['mode']}-{result['dataset']}-{result['variant']}-seed{result['seed']}"
-    is_center_study = result.get("study") == "centers"
+    study = result.get("study")
     with wandb.init(
         project=project,
-        group="dfcn-centers" if is_center_study else "dfcn-diagnostics",
-        name="centers-" + name if is_center_study else name,
+        group=f"dfcn-{study}" if study else "dfcn-diagnostics",
+        name=f"{study}-{name}" if study else name,
         mode=mode,
         config=config,
         save_code=False,
@@ -387,8 +469,12 @@ def log_diagnostic(result, *, mode="offline", project="dcrn-reproduction"):
                 for kind in ("raw", "l2"):
                     record.update({f"{kind}/{k}": v for k, v in scores[kind].items()})
                 record.update({k: scores[k] for k in ("norm_mean", "norm_std")})
-                if is_center_study:
+                if study:
                     record.update({f"centers/{k}": scores[k] for k in CENTER_METRICS})
+                if study == "refresh":
+                    record.update({f"refresh/{k}": scores[k] for k in REFRESH_METRICS})
+            if study == "refresh":
+                record["refresh/target_built"] = int(epoch in result["refresh_epochs"])
             for k, v in result["gradients"].get(str(epoch), {}).items():
                 record[f"gradient/{k}"] = v
             run.log(record, step=epoch)

@@ -13,7 +13,9 @@ from src.diagnostics import (
     center_summary,
     comparison_row,
     log_diagnostic,
+    refresh_summary,
     run_diagnostics,
+    study_variants,
     summary_csv,
 )
 
@@ -23,15 +25,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", choices=DATASETS, default="dblp")
     parser.add_argument("--seeds", type=int, nargs="+", default=[0])
-    parser.add_argument(
+    studies = parser.add_mutually_exclusive_group()
+    studies.add_argument(
         "--center-study",
         action="store_true",
         help="Cross raw/L2 center initialization and raw/L2 Student-t assignments",
     )
+    studies.add_argument(
+        "--refresh-study",
+        action="store_true",
+        help="Compare J's target refresh intervals against a frozen target",
+    )
     parser.add_argument("--threads", type=int, help="Set PyTorch CPU threads")
     parser.add_argument(
         "--variants",
-        choices=PLAN["variants"] | PLAN["center_variants"],
+        choices=PLAN["variants"] | PLAN["center_variants"] | PLAN["refresh_intervals"],
         nargs="+",
         help="B is always included as the normalized readout of A",
     )
@@ -51,7 +59,9 @@ def main():
         if args.threads < 1:
             parser.error("--threads must be positive")
         torch.set_num_threads(args.threads)
-    options = PLAN["center_variants" if args.center_study else "variants"]
+    options = study_variants(
+        center_study=args.center_study, refresh_study=args.refresh_study
+    )
     if args.variants and set(args.variants) - options.keys():
         parser.error(f"Choose variants from {list(options)} for this study.")
     if args.device == "cuda" and not torch.cuda.is_available():
@@ -71,6 +81,7 @@ def main():
             smoke=args.smoke,
             offline=args.offline,
             center_study=args.center_study,
+            refresh_study=args.refresh_study,
         ):
             print(comparison_row(result), flush=True)
             if args.wandb != "disabled":
@@ -82,8 +93,14 @@ def main():
     if args.csv:
         args.csv.parent.mkdir(parents=True, exist_ok=True)
         args.csv.write_text(summary_csv(records))
-        if args.center_study and {r["variant"] for r in records} == set(options):
-            rows = center_summary(records)
+        if (args.center_study or args.refresh_study) and {
+            r["variant"] for r in records
+        } == set(options):
+            rows = (
+                refresh_summary(records)
+                if args.refresh_study
+                else center_summary(records)
+            )
             path = args.csv.with_name(f"{args.csv.stem}_summary.csv")
             with path.open("w", newline="") as stream:
                 writer = csv.DictWriter(

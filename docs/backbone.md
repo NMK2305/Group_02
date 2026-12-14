@@ -437,3 +437,91 @@ They cannot justify picking an epoch by its label score. A useful follow-up
 would keep J fixed and compare a frozen initial target with periodic target
 refreshes at equal update counts to test whether refreshed targets amplify
 early errors.
+
+## Target refresh frequency
+
+The [target refresh notebook](../notebooks/00_target_refresh.py) tests
+whether rebuilding the sharpened distribution too often reinforces early
+errors. Each run starts from the same raw-feature checkpoint as variant J
+for its seed. We fit K-means centers on normalized fused vectors, then use
+ordinary Student-t assignments for the triplet KL loss. The optimizer,
+minibatch order, raw features and final epoch stay fixed across schedules.
+
+| Trial | Build a new target | Constructions including the first | Last construction after epoch |
+| --- | --- | ---: | ---: |
+| J1 | Every epoch | 200 | 199 |
+| J2 | Every 5 epochs | 40 | 195 |
+| J3 | Every 10 epochs | 20 | 190 |
+| J4 | Every 25 epochs | 8 | 175 |
+| J5 | Only at initialization | 1 | 0 |
+
+J5 sets `target_interval=None`. Only the target is frozen. The cluster
+centers, encoders, fusion and decoders continue to train. The primary
+outcome is raw fused K-means ACC after 200 epochs. L2 readout is a
+secondary evaluation on the same weights. To repeat the pilot, run
+
+```sh
+OMP_NUM_THREADS=1 uv run --locked python -m scripts.diagnose_dfcn --refresh-study \
+  --dataset dblp --seeds 0 1 2 --threads 1 --wandb offline \
+  --csv results/dfcn_diagnostics/refresh/repeat.csv
+```
+
+Add `--smoke` for one epoch per stage. This checks the pipeline because
+the schedules all use the same first target. A full run saves per-epoch
+losses and actual construction epochs in
+`results/dfcn_diagnostics/refresh/pilot/dblp/seed-<n>/`. Set `--output`
+to a new path to preserve the previous local JSON files. The
+[observation log](../results/summaries/dfcn_refresh.csv) stores fractions
+and offline W&B IDs for group `dfcn-refresh`. The
+[summary](../results/summaries/dfcn_refresh_summary.csv) reports percentages
+with population standard deviations across seeds.
+
+### Reading the log
+
+At epochs 0, 1, 5, 25 and 100, the observer inspects the full target that
+will guide the next update. At epoch 200 it inspects the last target used.
+The observer separately recomputes the distribution from the current model
+without applying it to training. Ground truth enters only after training.
+
+- `active_epoch` counts completed epochs when the active target was last built.
+  `active_acc` and `active_confidence` describe that distribution.
+- `target_acc` and `target_confidence` describe the recomputed target.
+  Accuracy uses Hungarian matching. Confidence averages the largest
+  probability in each node's row.
+- `target_disagreement` is the fraction of nodes whose winning center differs
+  between the two targets using the model's own center IDs. It measures
+  change within one run. It does not measure accuracy.
+
+### DBLP refresh study results
+
+All 15 CPU runs used one PyTorch thread. Within each seed, we verified
+matching checkpoint hashes and identical settings except for the target
+interval. J1 reproduced the preceding J run's entire 200-epoch loss history
+for every seed. All five schedules used identical first-epoch losses per seed.
+The log contains 90 observations and 15 verified offline W&B run IDs.
+
+| Trial | Raw ACC, seed 0 | Seed 1 | Seed 2 | Mean raw ACC ± SD | Mean L2 ACC ± SD | Raw NMI | Raw ARI | Raw macro F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| J1 | 45.87 | 57.53 | 41.75 | 48.39 ± 6.68 | 54.94 ± 5.64 | 25.32 | 20.67 | 45.83 |
+| J2 | 58.52 | 62.26 | 55.26 | 58.68 ± 2.86 | 65.25 ± 0.84 | 34.87 | 30.35 | 56.04 |
+| J3 | 57.90 | 76.98 | 57.73 | 64.20 ± 9.03 | 68.78 ± 5.94 | 37.91 | 36.34 | 61.72 |
+| J4 | 58.29 | 77.42 | 74.83 | 70.18 ± 8.47 | 71.50 ± 6.74 | 38.82 | 40.84 | 69.87 |
+| J5 | 39.61 | 41.61 | 31.67 | 37.63 ± 4.29 | 65.48 ± 6.99 | 10.42 | 6.42 | 34.92 |
+
+All table entries are percentages at epoch 200. Relative to J1, J4 gained
+12.42, 19.89 and 33.08 percentage points in raw ACC, averaging 21.80 points
+from unrounded scores. Slower refreshes helped every seed, but freezing
+the target hurt raw ACC on every seed. J5 still reached 65.48% with an L2
+readout, so the evaluation remains sensitive to embedding lengths.
+
+J4 and J5 shared the same training target through the first 25 epochs and
+both reached 65.21% raw ACC there. At epoch 100 they reached 75.54% and
+50.14%, respectively. Their divergence supports retaining periodic updates.
+J4's drop from 75.54% to 70.18% by epoch 200 came mainly from seed 0,
+which fell from 72.91% to 58.29%. The other two seeds lost less than one
+point each. We retained the fixed endpoint to avoid selecting by labels.
+
+This exploratory comparison used three previously inspected DBLP seeds.
+The 25-epoch interval is a candidate for a fixed comparison against J1
+on independent seeds and ACM. The results do not establish an optimal
+interval, and the default training schedule remains unchanged.
