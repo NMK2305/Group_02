@@ -159,8 +159,7 @@ Google Colab, Kaggle or a local machine.
 Figure 1 heatmaps, Figure 4 t-SNE plots, Figure 6 readout sensitivity and the
 GPU memory comparison are out of scope.
 
-Each configuration runs three seeds because of limited compute (the paper uses
-ten). Report mean and standard deviation for accuracy (ACC), normalized mutual
+Each configuration runs ten seeds, as in the paper. Report mean and standard deviation for accuracy (ACC), normalized mutual
 information (NMI), adjusted Rand index (ARI), and macro F1. Match cluster IDs
 to class IDs with the Hungarian algorithm for ACC and macro F1. Use
 ground-truth assignments only for evaluation. Compare reproduced means with
@@ -194,7 +193,7 @@ the diagonal and off-diagonal of S − I separately and add them, as in the
 authors' code, because the literal mean over all entries of Eq. 5 gives the
 diagonal a weight of 1/N; edge similarity from the pretrained
 embedding on the original graph; readout averages K fixed random node groups;
-DICR applies to the view embeddings of Eq. 4 and 7; the baseline is a one-view
+DICR applies to the AE and IGAE embeddings of each view with the authors' per-dataset weights (`dicr_on`), and L_R to every IGAE layer (`prop_on`), as in the authors' code, because the literal Eq. 4, 7 and 10 on the fused embedding hurt every dataset; the baseline is a one-view
 DFCN; results are K-means on Z after the last epoch, with the label-selected
 best epoch reported separately. PUBMED and CORAFULL subsample L_N and the
 structure term to 4,096 nodes per epoch and use three seeds.

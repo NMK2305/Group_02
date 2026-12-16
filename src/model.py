@@ -98,22 +98,25 @@ class IGAE(nn.Module):
         )
         self.dec = nn.ModuleList(GCNLayer(a, b) for a, b in zip(dec[:-1], dec[1:]))
 
-    def encode(self, x: torch.Tensor, adj: torch.Tensor) -> torch.Tensor:
-        """Return Z_igae (N, d)."""
+    def encode(self, x: torch.Tensor, adj: torch.Tensor, layers: bool = False):
+        """Return Z_igae (N, d), and the list of every layer output if layers is True."""
+        outs = []
         for layer in self.enc:
             x = layer(x, adj)
-        return x
+            outs.append(x)
+        return (x, outs) if layers else x
 
-    def decode(self, z: torch.Tensor, adj: torch.Tensor) -> torch.Tensor:
-        """Return reconstructed attributes (N, D).
+    def decode(self, z: torch.Tensor, adj: torch.Tensor, layers: bool = False):
+        """Return reconstructed attributes (N, D), and every layer output if layers is True.
 
         The structure reconstruction sigmoid(ZZᵀ) + sigmoid(X̂X̂ᵀ) is evaluated
         lazily in `structure_loss` so large graphs can subsample it.
         """
-        h = z
+        h, outs = z, []
         for layer in self.dec:
             h = layer(h, adj)
-        return h
+            outs.append(h)
+        return (h, outs) if layers else h
 
 
 class DCRN(nn.Module):
@@ -149,10 +152,11 @@ class DCRN(nn.Module):
             Dict with z_ae, z_igae and the fused view embedding z.
         """
         z_ae = self.ae.encode(x)
-        z_igae = self.igae.encode(x, adj)
+        z_igae, layers = self.igae.encode(x, adj, layers=True)
         z_l = adj @ (self.a * z_ae + (1.0 - self.a) * z_igae)
         z_g = torch.softmax(z_l @ z_l.T, dim=1) @ z_l
-        return {"z_ae": z_ae, "z_igae": z_igae, "z": self.beta * z_g + z_l}
+        return {"z_ae": z_ae, "z_igae": z_igae, "z": self.beta * z_g + z_l,
+                "layers": layers, "adj": adj}
 
     def soft_assign(self, z: torch.Tensor, dof: float = 1.0) -> torch.Tensor:
         """Student-t soft assignment Q (N, C) to the cluster centers."""
@@ -176,8 +180,11 @@ class DCRN(nn.Module):
             return torch.stack([o[key] for o in outs]).mean(0)
 
         z, z_ae, z_igae = mean("z"), mean("z_ae"), mean("z_igae")
-        x_hat_igae = self.igae.decode(z, adj_rec)
+        x_hat_igae, dec_layers = self.igae.decode(z, adj_rec, layers=True)
         return {
+            "views": outs,
+            "dec_layers": dec_layers,
+            "adj_rec": adj_rec,
             "z_views": [o["z"] for o in outs],
             "z": z,
             "z_ae": z_ae,
@@ -272,6 +279,32 @@ def jsd(p_logits: torch.Tensor, q_logits: torch.Tensor) -> torch.Tensor:
 def propagation_regularization(z: torch.Tensor, adj_row: torch.Tensor) -> torch.Tensor:
     """Propagated regularization L_R = JSD(Z, ÃZ) with Ã = D^{-1}(A + I) (Eq. 10)."""
     return jsd(z, adj_row @ z)
+
+
+def layer_propagation_regularization(out: dict) -> torch.Tensor:
+    """L_R on every IGAE layer, as in the authors' code.
+
+    Eq. 10 writes L_R on the fused embedding Z. With γ = 1e3 that term can be
+    driven to 0 by rows with equal entries (a uniform softmax), which collapses
+    Z. The authors' code instead sums, over the three encoder layers (averaged
+    over the views) and the three decoder layers, JSD(H, ÂH) where Â is the
+    adjacency the layer propagates with.
+    """
+    views = out["views"]
+    loss = 0.0
+    for i in range(len(views[0]["layers"])):
+        h = torch.stack([v["layers"][i] for v in views]).mean(0)
+        ah = torch.stack([v["adj"] @ v["layers"][i] for v in views]).mean(0)
+        loss = loss + jsd(h, ah)
+    for h in out["dec_layers"]:
+        loss = loss + jsd(h, out["adj_rec"] @ h)
+    return loss
+
+
+# Weights of L_N and L_F on the AE and IGAE branches in the authors' code
+# (not in the paper): (L_N AE, L_N IGAE, L_F AE, L_F IGAE).
+DICR_WEIGHTS = {"dblp": (0.01, 10.0, 0.5, 0.5), "acm": (0.01, 10.0, 0.5, 0.5)}
+DEFAULT_DICR_WEIGHTS = (0.1, 5.0, 1.0, 1.0)
 
 
 def structure_loss(
@@ -369,6 +402,11 @@ class Config:
         resample_noise: draw new feature noise every epoch instead of once.
         node_sample: if set, L_N and the structure term use this many random
             nodes per epoch (memory saving for PUBMED and CORAFULL).
+        dicr_on: "branches" applies L_N and L_F to the AE and IGAE view
+            embeddings with the authors' weights; "fused" applies them to the
+            fused view embeddings of Eq. 4 and 7.
+        prop_on: "layers" applies L_R to every IGAE layer as in the authors'
+            code; "fused" applies Eq. 10 to the fused embedding Z.
     """
 
     dataset: str = "dblp"
@@ -389,6 +427,8 @@ class Config:
     resample_noise: bool = True
     n_z: int = 20
     readout_k: int | None = None
+    dicr_on: str = "branches"
+    prop_on: str = "layers"
     node_sample: int | None = None
     ae_epochs: int = 30
     igae_epochs: int = 30
@@ -567,12 +607,25 @@ def train(cfg: Config, verbose: bool = False, log=None) -> dict:
         out = model(views, adj)
         loss = reconstruction_loss(out, x, adj_x, adj, index=idx)
         loss = loss + cfg.lambda_kl * clustering_loss(out)
-        if two_views and cfg.use_scr:
-            loss = loss + scr_loss(*out["z_views"], index=idx)
-        if two_views and cfg.use_fcr:
-            loss = loss + fcr_loss(*out["z_views"], readout_k, perm)
+        if two_views and cfg.dicr_on == "branches":
+            w_nae, w_nig, w_fae, w_fig = DICR_WEIGHTS.get(cfg.dataset, DEFAULT_DICR_WEIGHTS)
+            v1, v2 = out["views"]
+            if cfg.use_scr:
+                loss = loss + w_nae * scr_loss(v1["z_ae"], v2["z_ae"], index=idx)
+                loss = loss + w_nig * scr_loss(v1["z_igae"], v2["z_igae"], index=idx)
+            if cfg.use_fcr:
+                loss = loss + w_fae * fcr_loss(v1["z_ae"], v2["z_ae"], readout_k, perm)
+                loss = loss + w_fig * fcr_loss(v1["z_igae"], v2["z_igae"], readout_k, perm)
+        elif two_views:
+            if cfg.use_scr:
+                loss = loss + scr_loss(*out["z_views"], index=idx)
+            if cfg.use_fcr:
+                loss = loss + fcr_loss(*out["z_views"], readout_k, perm)
         if cfg.use_prop:
-            loss = loss + cfg.gamma * propagation_regularization(out["z"], adj_row)
+            if cfg.prop_on == "layers":
+                loss = loss + cfg.gamma * layer_propagation_regularization(out)
+            else:
+                loss = loss + cfg.gamma * propagation_regularization(out["z"], adj_row)
         opt.zero_grad()
         loss.backward()
         opt.step()

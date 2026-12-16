@@ -17,7 +17,7 @@ SETUP_MD = """## Thiết lập
 
 Dữ liệu được tự tải về `data/` ở lần dùng đầu tiên. Mỗi lần chạy xong được lưu vào `results/runs/<dataset>.json`, trọng số pretrain lưu ở `checkpoints/`, tất cả nằm trên Drive. Nếu Colab bị ngắt kết nối, chạy lại notebook sẽ tiếp tục từ chỗ dừng. Các notebook dùng chung cache, nên một biến thể đã chạy ở notebook này sẽ được dùng lại ở notebook khác.
 
-**Số seed.** Mỗi cấu hình chạy `N_SEEDS = 3` seed (bài báo dùng 10) vì giới hạn tài nguyên tính toán; kết quả là trung bình ± độ lệch chuẩn qua các seed.
+**Số seed.** Mỗi cấu hình chạy `N_SEEDS = 10` seed như bài báo; kết quả là trung bình ± độ lệch chuẩn qua các seed.
 
 **Chạy lại nhanh.** Khi `results/runs/` đã có kết quả, Run All chỉ đọc cache và in bảng, không huấn luyện lại. Thư mục này cần đi kèm repo khi nộp.
 
@@ -63,7 +63,7 @@ from src.utils import PAPER_DATASETS, TABLE4_VARIANTS, FIG5_VARIANTS, run_varian
 print('torch', torch.__version__, '| thiết bị:', DEVICE)
 
 SMOKE_TEST = os.environ.get('DCRN_SMOKE') == '1'  # True: chạy thử nhanh (DBLP, 1 seed, 20 epoch)
-N_SEEDS = 3
+N_SEEDS = 10
 RUN = dict(n_seeds=1, epochs=20) if SMOKE_TEST else dict(n_seeds=N_SEEDS)
 
 def use(datasets):  # các tập dữ liệu sẽ chạy; chế độ chạy thử chỉ dùng DBLP
@@ -96,12 +96,13 @@ DISCREPANCY_MD = """## Phân tích sai lệch
 1. **Chi tiết backbone.** Bài DCRN dựa vào DFCN mà không mô tả lại. AE (128-256-512-20), IGAE (128-256-20), phép trộn $Z = \\beta Z_g + Z_l$, hàm kích hoạt tanh/LeakyReLU và trọng số tái tạo cấu trúc 0.1 được cài theo mô tả của DFCN, nhưng các chi tiết không được nêu có thể khác.
 2. **Công thức giảm tương quan.** Eq. 5 và 8 lấy trung bình $(S - I)^2$ trên toàn bộ ma trận, nên phần đường chéo chỉ có trọng số $1/N$. Cài đặt đúng nguyên văn công thức làm Baseline-D thấp hơn Baseline. Nhóm làm như mã gốc: lấy trung bình riêng phần đường chéo và ngoài đường chéo rồi cộng lại.
 3. **Siêu tham số không nêu rõ.** Số 0.1 trong $\\mathcal N(1, 0.1)$ là độ lệch chuẩn hay phương sai; embedding dùng để bỏ cạnh theo độ tương đồng; cách hàm readout $\\mathcal R$ chia nhóm nút; learning rate và batch size khi pretrain. Nhiễu được tạo lại mỗi epoch như mã gốc.
-4. **DICR áp dụng lên đâu.** Eq. 4 và 7 chỉ dùng $Z^{v_1}, Z^{v_2}$; nhóm làm đúng theo công thức. Mã gốc tính riêng trên $Z_{ae}$ và $Z_{igae}$ với trọng số theo từng tập dữ liệu (ví dụ $0.01\\mathcal L_N^{ae} + 10\\mathcal L_N^{igae}$ cho DBLP, ACM), không có trong bài báo.
-5. **Trọng số pretrain.** Nhóm tự pretrain thay vì dùng checkpoint của tác giả.
-6. **Cách báo cáo.** Bài báo không nói lấy kết quả ở epoch nào; mã gốc giữ epoch có ACC cao nhất theo nhãn. So bảng *final* (cách của nhóm) với bảng *best epoch*.
-7. **Đồ thị lớn.** Trên PUBMED và CORAFULL, nhóm tính $\\mathcal L_N$ và phần tái tạo cấu trúc trên 4096 nút ngẫu nhiên mỗi epoch, và chạy ít seed hơn.
-8. **Readout.** Bài báo không mô tả rõ $\\mathcal R$. Nhóm lấy trung bình trên các nhóm ngẫu nhiên cố định, mỗi nhóm khoảng N/K nút (theo Hình 3), nên $\\mathcal L_F$ phụ thuộc vào cách chia này. Đây là nguyên nhân cần xem trước tiên nếu Baseline-F lệch xa bài báo.
-9. **Ngẫu nhiên và phần mềm.** Bài báo dùng PyTorch 1.8 trên RTX 3090, nhóm dùng môi trường Colab hiện tại; các phép tính trên GPU không hoàn toàn tất định."""
+4. **DICR áp dụng lên đâu.** Eq. 4 và 7 viết DICR trên embedding đã hợp nhất $Z^{v_1}, Z^{v_2}$. Cài đặt đúng nguyên văn làm Baseline-D thấp hơn Baseline trên ACM. Mã gốc tính riêng trên $Z_{ae}$ và $Z_{igae}$ của từng view, với trọng số theo từng tập dữ liệu (ví dụ $0.01\\mathcal L_N^{ae} + 10\\mathcal L_N^{igae}$ cho DBLP, ACM) không có trong bài báo. Nhóm làm theo mã gốc (`dicr_on='branches'`).
+5. **Propagated regularization.** Eq. 10 viết $\\mathcal L_R = JSD(Z, \\tilde A Z)$ trên embedding cuối. Cài đặt đúng nguyên văn với $\\gamma = 10^3$ làm mọi biến thể có P giảm mạnh (DBLP: Baseline-P 50.9 so với Baseline 69.5 ACC): số hạng này có thể về 0 khi mỗi hàng của $Z$ có các phần tử bằng nhau (softmax đều), tức embedding bị sụp đổ. Mã gốc tính $\\mathcal L_R$ trên từng lớp của IGAE (3 lớp encoder, lấy trung bình qua hai view, và 3 lớp decoder), không phải trên $Z$. Nhóm làm theo mã gốc (`prop_on='layers'`).
+6. **Trọng số pretrain.** Nhóm tự pretrain thay vì dùng checkpoint của tác giả.
+7. **Cách báo cáo.** Bài báo không nói lấy kết quả ở epoch nào; mã gốc giữ epoch có ACC cao nhất theo nhãn. So bảng *final* (cách của nhóm) với bảng *best epoch*.
+8. **Đồ thị lớn.** Trên PUBMED và CORAFULL, nhóm tính $\\mathcal L_N$ và phần tái tạo cấu trúc trên 4096 nút ngẫu nhiên mỗi epoch, và chạy ít seed hơn.
+9. **Readout.** Bài báo không mô tả rõ $\\mathcal R$. Nhóm lấy trung bình trên các nhóm ngẫu nhiên cố định, mỗi nhóm khoảng N/K nút (theo Hình 3), nên $\\mathcal L_F$ phụ thuộc vào cách chia này. Đây là nguyên nhân cần xem trước tiên nếu Baseline-F lệch xa bài báo.
+10. **Ngẫu nhiên và phần mềm.** Bài báo dùng PyTorch 1.8 trên RTX 3090, nhóm dùng môi trường Colab hiện tại; các phép tính trên GPU không hoàn toàn tất định."""
 
 CONFIG = """**Cấu hình** (theo phần *Parameters Setting* của bài báo): Adam; lr 1e-3 cho AMAP, 1e-4 cho DBLP, 5e-5 cho ACM, 1e-5 cho CITE/PUBMED/CORAFULL; α = 0.2 (0.1 cho PUBMED); λ = 10; γ = 1e3; K = C; 400 epoch sau pretrain (AE và IGAE mỗi mạng 30 epoch, rồi ghép chung 100 epoch). Kết quả là K-means trên $Z$ sau epoch cuối, lấy trung bình qua các seed. Các biến thể trong cùng một seed dùng chung trọng số pretrain."""
 
@@ -133,6 +134,9 @@ results = {ds: run_variants(ds, TABLE4_VARIANTS, **RUN) for ds in DATASETS}"""),
     display(Markdown(f'**{ds.upper()}**')); display(report.wide_table(res))"""),
     md("## 3. So sánh với Bảng 4 và độ lệch tương đối\nĐộ lệch tương đối = (nhóm − bài báo) / bài báo × 100."),
     code("""display(pd.concat({ds: report.comparison_table(res, report.PAPER_TABLE4[ds]) for ds, res in results.items()}))"""),
+    md("""### 3.1 Báo cáo theo epoch tốt nhất (chỉ để thảo luận)
+Mã gốc của tác giả giữ lại epoch có ACC cao nhất, tức là dùng nhãn để chọn epoch. Bảng này cho biết cách báo cáo đó giải thích được bao nhiêu phần chênh lệch. Đây không phải kết quả hợp lệ cho bài toán không giám sát."""),
+    code("""display(pd.concat({ds: report.comparison_table(res, report.PAPER_TABLE4[ds], 'best') for ds, res in results.items()}))"""),
     md("""## 4. Mức tăng so với Baseline (điểm %)
 Đây là điều ablation cần kiểm chứng: thêm P hoặc D có làm kết quả tăng không. Bài báo báo cáo P tăng 0.5–1.0 và D tăng 3.63 ACC trên DBLP."""),
     code("""gain = {}
@@ -223,7 +227,7 @@ for ds, res in results.items():
     diff[ds] = pd.DataFrame({v: {m: summarize(r)[m][0] - ref[m][0] for m in ref} for v, r in res.items() if v != 'DCRN (similarity)'})
 display(pd.concat(diff).round(2))"""),
     md("""### Chênh lệch có lớn hơn dao động giữa các seed không?
-Kiểm định Welch t-test trên ACC qua các seed, so similarity với random. Với 3 seed, kiểm định có độ mạnh rất hạn chế, nên báo cáo kèm độ lớn của chênh lệch."""),
+Kiểm định Welch t-test trên ACC qua các seed, so similarity với random. Với 10 seed, kiểm định có độ mạnh hạn chế, nên báo cáo kèm độ lớn của chênh lệch."""),
     code("""from scipy.stats import ttest_ind
 for ds, res in results.items():
     a = [r['final']['ACC'] for r in res['DCRN (similarity)']]
