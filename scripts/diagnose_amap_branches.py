@@ -17,7 +17,7 @@ from src.evaluate import aggregate_results, evaluate_embeddings
 from src.models.layers import propagate
 from src.pretrain_diagnostics import _capture
 from src.stopping import csv_text
-from src.train import graph_tensors, load_pretrained, train_dfcn
+from src.train import TrainConfig, graph_tensors, load_pretrained, train_dfcn
 
 OUTPUT = DEFAULT_OUTPUT / "amap_branches"
 VARIANTS = ("graph_pca", "pca")
@@ -290,7 +290,7 @@ def main():
             if args.fresh:
                 expected = replace(expected, finetune_epochs=0)
             if (
-                record["config"] != asdict(expected)
+                TrainConfig(**record["config"]) != expected
                 or record["dataset_sha256"] != DATASETS["amap"].sha256
             ):
                 raise ValueError("Unexpected schedule or graph")

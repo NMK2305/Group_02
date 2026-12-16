@@ -25,11 +25,15 @@ class BackboneOutput(Embeddings):
 
     x_hat: Tensor
     z_hat: Tensor
+    sigmoid_adjacency: bool = False
+    block_size: int = 1024
 
     @property
     def adj_hat(self) -> Tensor:
         """Compute dense reconstructed adjacency on demand for small graphs."""
-        return reconstruct_adjacency(self.z_igae, self.z_hat)
+        return reconstruct_adjacency(
+            self.z_igae, self.z_hat, sigmoid=self.sigmoid_adjacency
+        )
 
 
 class DFCN(nn.Module):
@@ -37,7 +41,8 @@ class DFCN(nn.Module):
 
     input_dim is the preprocessed feature width. n_clusters comes from metadata.
     The two hidden width sequences configure symmetric encoder/decoder pairs.
-    graph_activation selects ReLU or tanh between graph convolutions.
+    tanh_before activates projections before aggregation, including the final
+    decoder projection. node_count enables independent per-node fusion weights.
     block_size controls fusion memory and does not change graph neighborhoods.
     """
 
@@ -51,6 +56,9 @@ class DFCN(nn.Module):
         graph_hidden: tuple[int, ...] = (128, 64),
         graph_activation: str = "relu",
         block_size: int = 1024,
+        ae_negative_slope: float = 0.0,
+        node_count: int | None = None,
+        sigmoid_adjacency: bool = False,
     ):
         super().__init__()
         if min(input_dim, n_clusters, latent_dim, *ae_hidden, *graph_hidden) < 1:
@@ -64,17 +72,27 @@ class DFCN(nn.Module):
             graph_hidden=tuple(graph_hidden),
             graph_activation=graph_activation,
             block_size=block_size,
+            ae_negative_slope=ae_negative_slope,
+            node_count=node_count,
+            sigmoid_adjacency=sigmoid_adjacency,
         )
-        self.ae = Autoencoder(input_dim, ae_hidden, latent_dim)
+        self.sigmoid_adjacency = sigmoid_adjacency
+        self.ae = Autoencoder(input_dim, ae_hidden, latent_dim, slope=ae_negative_slope)
         self.igae = IGAE(
             input_dim, graph_hidden, latent_dim, activation=graph_activation
         )
-        self.fusion = Fusion(block_size)
+        shape = None if node_count is None else (node_count, latent_dim)
+        self.fusion = Fusion(block_size, node_shape=shape)
         # K-means replaces the initial values after reconstruction pretraining.
         self.centers = nn.Parameter(torch.zeros(n_clusters, latent_dim))
 
     def encode(
-        self, x: Tensor, adj: Tensor, *, fusion_stage: str = "full"
+        self,
+        x: Tensor,
+        adj: Tensor,
+        *,
+        fusion_stage: str = "full",
+        node_ids: Tensor | slice = slice(None),
     ) -> Embeddings:
         """Encode one graph view without decoding or using labels.
 
@@ -83,7 +101,7 @@ class DFCN(nn.Module):
         """
         z_ae = self.ae.encoder(x)
         z_igae = self.igae.encoder(x, adj)
-        z = self.fusion(z_ae, z_igae, adj, stage=fusion_stage)
+        z = self.fusion(z_ae, z_igae, adj, stage=fusion_stage, node_ids=node_ids)
         return Embeddings(z_ae, z_igae, z)
 
     def decode(self, embeddings: Embeddings, adj: Tensor) -> BackboneOutput:
@@ -95,8 +113,12 @@ class DFCN(nn.Module):
             z,
             self.ae.decoder(z),
             self.igae.decoder(z, adj),
+            self.sigmoid_adjacency,
+            self.fusion.block_size,
         )
 
-    def forward(self, x: Tensor, adj: Tensor) -> BackboneOutput:
+    def forward(
+        self, x: Tensor, adj: Tensor, *, node_ids: Tensor | slice = slice(None)
+    ) -> BackboneOutput:
         """Return all node representations and reconstructions for a single graph."""
-        return self.decode(self.encode(x, adj), adj)
+        return self.decode(self.encode(x, adj, node_ids=node_ids), adj)

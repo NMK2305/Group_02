@@ -20,21 +20,43 @@ class Fusion(nn.Module):
     probabilities in backward to avoid saving an N by N matrix for gradients.
     """
 
-    def __init__(self, block_size: int = 1024):
+    def __init__(
+        self, block_size: int = 1024, *, node_shape: tuple[int, int] | None = None
+    ):
         super().__init__()
         if block_size < 1:
             raise ValueError("block_size must be positive")
         self.block_size = block_size
-        self.alpha = nn.Parameter(torch.tensor(0.5))
+        if node_shape is not None and min(node_shape) < 1:
+            raise ValueError("Node and latent dimensions must be positive")
+        self.alpha = nn.Parameter(torch.full(node_shape or (), 0.5))
+        self.graph_weight = (
+            None if node_shape is None else nn.Parameter(torch.full(node_shape, 0.5))
+        )
         self.beta = nn.Parameter(torch.tensor(0.0))
 
     def forward(
-        self, z_ae: Tensor, z_igae: Tensor, adj: Tensor, *, stage: str = "full"
+        self,
+        z_ae: Tensor,
+        z_igae: Tensor,
+        adj: Tensor,
+        *,
+        stage: str = "full",
+        node_ids: Tensor | slice = slice(None),
     ) -> Tensor:
         """Return a branch mixture, its local propagation or the full residual."""
         if stage not in ("mixed", "local", "full"):
             raise ValueError("Fusion stage must be mixed, local or full")
-        mixed = self.alpha * z_ae + (1 - self.alpha) * z_igae
+        if self.graph_weight is None:
+            mixed = self.alpha * z_ae + (1 - self.alpha) * z_igae
+        else:
+            # Both learned tables are indexed in the original graph's row order.
+            attribute = self.alpha[node_ids]
+            if attribute.shape != z_ae.shape:
+                raise ValueError(
+                    "Node-specific fusion needs matching original node IDs"
+                )
+            mixed = attribute * z_ae + self.graph_weight[node_ids] * z_igae
         if stage == "mixed":
             return mixed
         local = propagate(adj, mixed)

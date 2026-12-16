@@ -14,7 +14,13 @@ from .diagnostics import DEFAULT_OUTPUT, _scores, prepare_diagnostics, study_var
 from .evaluate import aggregate_results
 from .losses import soft_assignments
 from .metrics import METRICS
-from .train import fine_tune, graph_tensors, initialize_centers, load_pretrained
+from .train import (
+    TrainConfig,
+    fine_tune,
+    graph_tensors,
+    initialize_centers,
+    load_pretrained,
+)
 
 RULES = json.loads((PROJECT / "configs/dfcn_stopping.json").read_text())
 STRATEGIES = ("fixed_short", "fixed_full", "reconstruction", "stability", "total")
@@ -192,18 +198,25 @@ def stopping_summary(trials):
         "dataset",
         "dataset_sha256",
         "mode",
-        "config",
         "rules",
         "device",
         "torch_threads",
     )
-    # Older checkpoints predate configurable graph activations and used ReLU.
+    # Compare older records using the defaults in effect when they were saved.
+    configs = {TrainConfig(**t["config"]) for t in trials}
+    defaults = dict(
+        graph_activation="relu",
+        ae_negative_slope=0.0,
+        sigmoid_adjacency=False,
+        node_count=None,
+    )
     architectures = {
-        json.dumps({"graph_activation": "relu", **t["architecture"]}, sort_keys=True)
-        for t in trials
+        json.dumps({**defaults, **t["architecture"]}, sort_keys=True) for t in trials
     }
-    if len(architectures) != 1 or any(
-        t[key] != trials[0][key] for t in trials for key in keys
+    if (
+        len(configs) != 1
+        or len(architectures) != 1
+        or any(t[key] != trials[0][key] for t in trials for key in keys)
     ):
         raise ValueError("Inconsistent data or training settings")
     selections = selection_rows(trials)

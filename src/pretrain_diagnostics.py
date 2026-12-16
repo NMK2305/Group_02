@@ -44,7 +44,7 @@ def _capture(model, x, adj, stage):
                 ("fused", encoded.z),
             )
         },
-        "alpha": model.fusion.alpha.item(),
+        "alpha": model.fusion.alpha.mean().item(),
         "beta": model.fusion.beta.item(),
         "centers": None
         if stage == "independent"

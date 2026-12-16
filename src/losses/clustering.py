@@ -35,8 +35,9 @@ def triplet_kl(
     *,
     mean: bool = False,
     unit_vectors: bool = False,
+    mode: str = "mixture",
 ) -> Tensor:
-    """Return KL from a fixed target to the arithmetic mean of the three assignments.
+    """Compare the target to the mean assignment or average three branch KLs.
 
     Sum over nodes per DFCN equation 12, or divide by N when mean=True.
     """
@@ -44,8 +45,14 @@ def triplet_kl(
         soft_assignments(z, centers, unit_vectors=unit_vectors)
         for z in (embeddings.z, embeddings.z_ae, embeddings.z_igae)
     )
-    mixture = (q + q_ae + q_igae) / 3
-    log_q = mixture.clamp_min(torch.finfo(q.dtype).tiny).log()
+    tiny = torch.finfo(q.dtype).tiny
+    if mode == "mixture":
+        mixture = (q + q_ae + q_igae) / 3
+        log_q = mixture.clamp_min(tiny).log()
+    elif mode == "branches":
+        log_q = torch.stack((q, q_ae, q_igae)).clamp_min(tiny).log().mean(0)
+    else:
+        raise ValueError("KL mode must be mixture or branches")
     return F.kl_div(log_q, target.detach(), reduction="batchmean" if mean else "sum")
 
 

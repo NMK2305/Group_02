@@ -45,6 +45,10 @@ class TrainConfig:
     joint_adjacency_weight: float | None = None
     unit_init: bool | None = None
     ae_consistency_weight: float = 0.0
+    pretrain_lr: float | None = None
+    ae_batch_size: int | None = None
+    normalization: str = "symmetric"
+    kl_mode: str = "mixture"
 
     @property
     def normalize_initialization(self) -> bool:
@@ -52,6 +56,16 @@ class TrainConfig:
         return self.unit_guidance if self.unit_init is None else self.unit_init
 
     def __post_init__(self):
+        if self.normalization not in ("row", "symmetric"):
+            raise ValueError("normalization must be row or symmetric")
+        if self.kl_mode not in ("mixture", "branches"):
+            raise ValueError("kl_mode must be mixture or branches")
+        if self.pretrain_lr is not None and (
+            not isfinite(self.pretrain_lr) or self.pretrain_lr <= 0
+        ):
+            raise ValueError("pretrain_lr must be finite and positive")
+        if self.ae_batch_size is not None and self.ae_batch_size < 1:
+            raise ValueError("ae_batch_size must be positive or None")
         if self.kl_reduction not in (None, "sum", "batchmean"):
             raise ValueError("kl_reduction must be sum, batchmean or None")
         if (
@@ -79,6 +93,33 @@ class TrainConfig:
             raise ValueError("Loss weights must be finite and nonnegative")
 
 
+def revised_dblp(
+    node_count: int, *, node_fusion: bool = True
+) -> tuple[TrainConfig, dict]:
+    """Return a single-view DBLP schedule and model options for train_dfcn.
+
+    Supply PCA-50 features in fixed graph order. Disable node_fusion to run
+    the shared-scalar control with the same encoder sizes and optimizer.
+    """
+    config = TrainConfig(
+        pretrain_lr=1e-3,
+        ae_batch_size=256,
+        normalization="row",
+        mean_losses=True,
+        kl_mode="branches",
+        finetune_epochs=100,
+    )
+    options = dict(
+        ae_hidden=(128, 256, 512),
+        ae_negative_slope=0.2,
+        graph_hidden=(128, 256),
+        graph_activation="tanh_before",
+        sigmoid_adjacency=True,
+        node_count=node_count if node_fusion else None,
+    )
+    return config, options
+
+
 @dataclass
 class TrainingResult:
     """Trained network, final node-aligned NumPy embedding and per-stage losses."""
@@ -93,8 +134,9 @@ def graph_tensors(
     adjacency: sparse.spmatrix,
     *,
     device: str = "cpu",
+    normalization: str = "symmetric",
 ) -> tuple[Tensor, Tensor]:
-    """Convert X and raw A to dense float32 features and symmetric normalized A.
+    """Convert X and raw A to float32 features and row or symmetric normalized A.
 
     Inputs use loader row order. CPU and CUDA keep the graph in sparse COO.
     MPS uses a dense graph because its sparse kernel support is limited.
@@ -104,7 +146,7 @@ def graph_tensors(
         raise ValueError("Expected a nonempty finite feature matrix")
     if adjacency.shape != (len(x), len(x)):
         raise ValueError("Adjacency shape must match the feature rows")
-    a = normalize_adjacency(adjacency, mode="symmetric")
+    a = normalize_adjacency(adjacency, mode=normalization)
     if torch.device(device).type == "mps":
         adj = torch.as_tensor(a.toarray(), device=device)
     else:
@@ -206,19 +248,34 @@ def pretrain(
     model.train()
     generator = torch.Generator().manual_seed(seed)
     history = {"ae": [], "igae": [], "joint": []}
-    ae_opt = torch.optim.Adam(model.ae.parameters(), lr=config.lr)
-    graph_opt = torch.optim.Adam(model.igae.parameters(), lr=config.lr)
+    lr = config.pretrain_lr or config.lr
+    ae_opt = torch.optim.Adam(model.ae.parameters(), lr=lr)
+    graph_opt = torch.optim.Adam(model.igae.parameters(), lr=lr)
+    ae_generator = torch.Generator().manual_seed(seed)
     independent_weight = config.independent_adjacency_weight
     if independent_weight is None:
         independent_weight = config.adjacency_weight
     for _ in range(config.pretrain_epochs):
         ae_losses, graph_losses_epoch = [], []
         for _, xb, ab in _batches(x, adj, config.batch_size, generator):
-            _, x_hat = model.ae(xb)
-            ae_losses.append(_step(F.mse_loss(x_hat, xb), ae_opt))
+            # Only the standalone AE may subdivide a graph batch. All graph
+            # stages retain their original neighborhoods and node numbering.
+            ae_batches = (xb,)
+            if config.ae_batch_size and config.ae_batch_size < len(xb):
+                order = torch.randperm(len(xb), generator=ae_generator).to(xb.device)
+                ae_batches = xb[order].split(config.ae_batch_size)
+            for features in ae_batches:
+                _, x_hat = model.ae(features)
+                ae_losses.append(_step(F.mse_loss(x_hat, features), ae_opt))
             z, z_hat = model.igae(xb, ab)
             weighted, structure = graph_losses(
-                z, z_hat, xb, ab, mean=config.mean_losses
+                z,
+                z_hat,
+                xb,
+                ab,
+                mean=config.mean_losses,
+                sigmoid=model.sigmoid_adjacency,
+                block_size=model.fusion.block_size,
             )
             loss = weighted + independent_weight * structure
             graph_losses_epoch.append(_step(loss, graph_opt))
@@ -230,11 +287,11 @@ def pretrain(
             stage_observer("independent", model, x, adj)
     if config.joint_adjacency_weight is not None:
         config = replace(config, adjacency_weight=config.joint_adjacency_weight)
-    joint_opt = torch.optim.Adam(model.parameters(), lr=config.lr)
+    joint_opt = torch.optim.Adam(model.parameters(), lr=lr)
     for _ in range(config.joint_epochs):
         losses = []
-        for _, xb, ab in _batches(x, adj, config.batch_size, generator):
-            loss = _reconstruction(model(xb, ab), xb, ab, config)
+        for ids, xb, ab in _batches(x, adj, config.batch_size, generator):
+            loss = _reconstruction(model(xb, ab, node_ids=ids), xb, ab, config)
             losses.append(_step(loss, joint_opt))
         history["joint"].append(float(np.mean(losses)))
 
@@ -301,7 +358,7 @@ def fine_tune(
         )
         losses = []
         for ids, xb, ab in _batches(x, adj, config.batch_size, generator):
-            output = model(xb, ab)
+            output = model(xb, ab, node_ids=ids)
             if refresh and config.kl_weight:
                 # Refresh once before the first optimizer step of this epoch.
                 with torch.no_grad():
@@ -324,6 +381,7 @@ def fine_tune(
                     target[ids],
                     mean=mean_kl,
                     unit_vectors=config.unit_guidance,
+                    mode=config.kl_mode,
                 )
             weighted_kl = config.kl_weight * kl
             if probe is not None and not losses:
@@ -359,7 +417,11 @@ def train_dfcn(
     before fine-tuning. The optional read-only stage_observer sees each completed
     stage as in pretrain. Return the model, embedding and stage histories.
     """
-    x, adj = graph_tensors(features, adjacency, device=device)
+    x, adj = graph_tensors(
+        features, adjacency, device=device, normalization=config.normalization
+    )
+    if (model_kwargs or {}).get("node_count") not in (None, len(x)):
+        raise ValueError("node_count must match the full graph")
     with torch.random.fork_rng(devices=[]):
         torch.random.default_generator.manual_seed(seed)
         model = DFCN(x.size(1), n_clusters, **(model_kwargs or {})).to(device)

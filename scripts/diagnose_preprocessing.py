@@ -98,7 +98,7 @@ def observations(trial, dataset, seed, variant):
         or trial["seed"] != seed
         or trial["variant"] != variant
         or trial["hops"] != HOPS[variant]
-        or trial["config"] != asdict(cfg)
+        or TrainConfig(**trial["config"]) != cfg
         or trial["architecture"]["input_dim"] != width
         or trial["architecture"]["latent_dim"] != WIDTH
         or trial["torch_threads"] != 1

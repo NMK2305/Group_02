@@ -141,6 +141,15 @@ PCA dimension. Record any projection, normalization and seed in the run config.
 
 ## Train the DFCN backbone
 
+The [revised DBLP backbone](docs/revised-dblp.md) adds node-specific fusion,
+PCA-50 inputs, full-graph training and a choice of KL objectives. The existing
+DFCN defaults and saved checkpoints remain available. To compare both fusion
+and KL choices on the cached DBLP graph, run
+
+```sh
+uv run --locked python -m scripts.diagnose_revised_dblp --seeds 3 --epochs 40
+```
+
 This short CPU check runs all optimizer stages using DBLP. It uses one epoch
 per stage so the output only verifies the integration. See the
 [backbone guide](docs/backbone.md) for the longer schedule, known performance
