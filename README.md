@@ -8,9 +8,10 @@ benchmarks and Wiki. The shared evaluation module scores predictions, summarizes
 seeds and compares means with the paper. The [DFCN backbone](docs/backbone.md)
 supports pretraining, checkpoint reuse and single-view fine-tuning.
 The [experiment review](docs/backbone-results.md) covers DBLP, ACM, CITE
-and AMAP, including a readout for pretrained checkpoints. We also provide
-a separate GPU notebook. The two-view DCRN experiments, public runs and
-report are pending.
+and AMAP, including a readout for pretrained checkpoints. The
+[two-view DCRN trainer](docs/dcrn.md) supports a shared DFCN initialization
+and the Table 4 and Figure 5 ablations. The six-dataset comparison, public
+runs and final report are pending.
 
 ## Paper and scope
 
@@ -21,7 +22,7 @@ Yue Liu et al. [Deep Graph Clustering via Dual Correlation Reduction](paper/DCRN
 Our target is to reproduce the full DCRN evaluation across all six datasets.
 We will distinguish baseline runs we perform from results quoted from the paper.
 Independently rerunning all 13 baselines is a stretch goal.
-The implementation will follow the paper and the
+The implementation follows the paper and the
 [DFCN backbone description](https://arxiv.org/abs/2012.09600).
 The [authors' implementation](https://github.com/yueliu1999/DCRN) is reserved
 for an independent comparison of results.
@@ -139,6 +140,22 @@ performs row-wise L1 normalization. Use
 PCA projection with a dense output. The papers do not specify a universal
 PCA dimension. Record any projection, normalization and seed in the run config.
 
+## Run two-view DCRN
+
+This CPU check runs one epoch per stage and evaluates the single-view
+baseline and full DCRN from the same initialization. Use a fresh output
+directory for each run.
+
+```sh
+uv run --locked python -m src.data dblp
+uv run --locked python -m scripts.run_dcrn --smoke --variants Baseline Baseline-P-D --output results/dfcn_diagnostics/dcrn_smoke
+```
+
+Omit `--smoke` for the 30/100/400 schedule. The [DCRN guide](docs/dcrn.md)
+explains the paper equations, graph views, evaluation and experiment options.
+The [DBLP ablation study](docs/dcrn-ablation.md) compares all eight
+combinations of the correlation and propagation losses on the same views.
+
 ## Train the DFCN backbone
 
 The [revised DBLP backbone](docs/revised-dblp.md) adds node-specific fusion,
@@ -150,9 +167,10 @@ and KL choices on the cached DBLP graph, run
 uv run --locked python -m scripts.diagnose_revised_dblp --seeds 3 --epochs 40
 ```
 
-The [ten-seed DBLP validation](docs/dblp-validation.md) compares the revised
-model with shared scalar fusion and the earlier J4 schedule at epoch 40.
-Run `uv run --locked python -m scripts.validate_dblp` to reproduce the study.
+The [ten-seed DBLP validation](docs/dblp-validation.md) compares node-specific
+fusion, shared scalar fusion and the earlier J4 schedule at epochs 40 and 100.
+Run `uv run --locked python -m scripts.validate_dblp` for epoch 40, then
+`uv run --locked python -m scripts.extend_dblp` for epoch 100.
 
 This short CPU check runs all optimizer stages using DBLP. It uses one epoch
 per stage so the output only verifies the integration. See the

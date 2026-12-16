@@ -146,6 +146,16 @@ def graph_tensors(
         raise ValueError("Expected a nonempty finite feature matrix")
     if adjacency.shape != (len(x), len(x)):
         raise ValueError("Adjacency shape must match the feature rows")
+    adj = adjacency_tensor(adjacency, device=device, normalization=normalization)
+    return torch.as_tensor(
+        np.ascontiguousarray(x), dtype=torch.float32, device=device
+    ), adj
+
+
+def adjacency_tensor(
+    adjacency: sparse.spmatrix, *, device: str = "cpu", normalization: str = "symmetric"
+) -> Tensor:
+    """Normalize one raw adjacency and move it to the backbone device."""
     a = normalize_adjacency(adjacency, mode=normalization)
     if torch.device(device).type == "mps":
         adj = torch.as_tensor(a.toarray(), device=device)
@@ -157,9 +167,7 @@ def graph_tensors(
             .coalesce()
             .to(device)
         )
-    return torch.as_tensor(
-        np.ascontiguousarray(x), dtype=torch.float32, device=device
-    ), adj
+    return adj
 
 
 def _step(loss: Tensor, optimizer: torch.optim.Optimizer) -> float:

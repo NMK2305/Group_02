@@ -90,6 +90,14 @@ def trial(variant, seed, output):
     print(f"Completed {variant} seed {seed} ACC {rows[-1]['acc']:.4f}", flush=True)
 
 
+def normalized_acc(row):
+    """Validate the secondary metric, which aggregate_results does not cover."""
+    value = row["l2_acc"]
+    if not 0 <= value <= 1:
+        raise ValueError("Invalid normalized ACC")
+    return value
+
+
 def read_trial(variant, seed, output):
     """Validate the graph, checkpoint and endpoint before accepting cached scores."""
     folder = output / variant / f"seed-{seed}"
@@ -119,8 +127,7 @@ def read_trial(variant, seed, output):
         r.update(seed=seed, epoch=int(r["epoch"]), variant=variant)
         for metric in (*METRICS, "l2_acc"):
             r[metric] = float(r[metric])
-        if not 0 <= r["l2_acc"] <= 1:
-            raise ValueError("Invalid normalized ACC")
+        normalized_acc(r)
         aggregate_results([r])
     if variant != "J4":
         record = json.loads(path.with_suffix(".json").read_text())
@@ -147,10 +154,10 @@ def read_trial(variant, seed, output):
     return rows
 
 
-def summarize(endpoints):
+def summarize(endpoints, *, epochs=EPOCHS):
     """Report population SD and seed-paired gains, with and without pilot seed 3."""
     endpoints = list(endpoints)
-    if any(r["epoch"] != EPOCHS or r["variant"] not in VARIANTS for r in endpoints):
+    if any(r["epoch"] != epochs or r["variant"] not in VARIANTS for r in endpoints):
         raise ValueError("Expected fixed DBLP endpoints")
     for group, seeds in (
         ("all", SEEDS),
@@ -170,7 +177,7 @@ def summarize(endpoints):
             )
             stats = aggregate_results(rows, expected_seeds=seeds)
             acc[variant] = np.array([r["acc"] for r in rows])
-            l2 = np.array([r["l2_acc"] for r in rows])
+            l2 = np.array([normalized_acc(r) for r in rows])
             records[variant] = dict(
                 group=group,
                 variant=variant,

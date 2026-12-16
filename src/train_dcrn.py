@@ -1,0 +1,178 @@
+"""DCRN Algorithm 1, starting at the shared DFCN joint checkpoint."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from math import isfinite
+
+import numpy as np
+import torch
+from scipy import sparse
+
+from .augmentations import corrupt_features, mask_edges, ppr_diffusion
+from .losses import (
+    reconstruction_loss,
+    soft_assignments,
+    target_distribution,
+    triplet_kl,
+)
+from .losses.dicr import correlation_loss, feature_correlation, propagation_loss
+from .models import DCRN, DFCN
+from .train import TrainingResult, _step, adjacency_tensor, graph_tensors
+
+# Table 4 and Figure 5. D denotes both correlation terms.
+VARIANTS = {
+    "Baseline": (),
+    "Baseline-P": ("propagation",),
+    "Baseline-S": ("sample",),
+    "Baseline-F": ("feature",),
+    "Baseline-D": ("sample", "feature"),
+    "Baseline-P-D": ("sample", "feature", "propagation"),
+    # Extra controls keep both graph operators and feature noise fixed.
+    "TwoView": (),
+    "TwoView-P": ("propagation",),
+    "TwoView-S-P": ("sample", "propagation"),
+    "TwoView-F-P": ("feature", "propagation"),
+}
+SINGLE_VIEW = frozenset({"Baseline", "Baseline-P"})
+
+
+@dataclass(frozen=True)
+class DCRNConfig:
+    """Full-graph fine-tuning settings. Defaults use DBLP's paper schedule."""
+
+    variant: str = "Baseline-P-D"
+    epochs: int = 400
+    lr: float = 1e-4
+    alpha: float = 0.2
+    gamma: float = 1e3
+    kl_weight: float = 10.0
+    kl_mode: str = "mixture"
+    adjacency_weight: float = 0.1
+    noise_std: float = 0.1
+    edge_drop: float = 0.1
+    edge_mode: str = "similarity"
+    readout_k: int | None = None
+    feature_weighting: str = "expanded"
+
+    def __post_init__(self):
+        if self.variant not in VARIANTS:
+            raise ValueError("Unknown DCRN variant")
+        if self.epochs < 1 or not isfinite(self.lr) or self.lr <= 0:
+            raise ValueError("Expected positive epochs and learning rate")
+        if self.readout_k is not None and self.readout_k < 1:
+            raise ValueError("Readout size must be positive")
+        if not 0 < self.alpha <= 1 or not 0 <= self.edge_drop <= 1:
+            raise ValueError("Invalid diffusion or edge masking setting")
+        if self.edge_mode not in ("similarity", "random"):
+            raise ValueError("Unknown edge masking mode")
+        if self.kl_mode not in ("mixture", "branches"):
+            raise ValueError("Unknown KL mode")
+        if self.feature_weighting not in ("expanded", "balanced"):
+            raise ValueError("Unknown feature weighting")
+        weights = (self.gamma, self.kl_weight, self.adjacency_weight, self.noise_std)
+        if any(v < 0 or not isfinite(v) for v in weights):
+            raise ValueError("Loss weights and noise must be finite and nonnegative")
+
+
+def train_dcrn(
+    backbone: DFCN,
+    features: np.ndarray | sparse.spmatrix,
+    adjacency: sparse.csr_matrix,
+    *,
+    seed: int,
+    config: DCRNConfig = DCRNConfig(),
+    on_epoch: Callable[[int, dict[str, float]], None] | None = None,
+) -> TrainingResult:
+    """Fine-tune an initialized backbone in place without access to labels.
+
+    Use the same features and raw graph as pretraining, in original node order.
+    Centers come from clean joint pretraining. Return the updated backbone,
+    clean final embedding and unweighted loss components plus weighted total.
+    """
+    device = backbone.centers.device
+    x, original = graph_tensors(features, adjacency, device=device)
+    groups = config.readout_k or len(backbone.centers)
+    if groups > len(x):
+        raise ValueError("Readout groups cannot exceed the number of nodes")
+    active = VARIANTS[config.variant]
+    two_views = config.variant not in SINGLE_VIEW
+    model = DCRN(backbone)
+    if two_views:
+        model.eval()
+        with torch.no_grad():
+            initial = backbone.encode(x, original).z.cpu().numpy()
+        reduced = mask_edges(
+            adjacency, initial, config.edge_drop, mode=config.edge_mode, seed=seed
+        )
+        masked = adjacency_tensor(reduced, device=device)
+        diffused = ppr_diffusion(original, config.alpha)
+        noise = torch.Generator(device=device).manual_seed(seed)
+        order = torch.randperm(
+            len(x), generator=torch.Generator().manual_seed(seed)
+        ).to(device)
+    if "propagation" in active:
+        row_adj = adjacency_tensor(adjacency, normalization="row", device=device)
+
+    model.train()
+    optimizer = torch.optim.Adam(model.parameters(), lr=config.lr)
+    history = {k: [] for k in ("total", "reconstruction", "kl", *active)}
+    for epoch in range(1, config.epochs + 1):
+        terms = {}
+        if two_views:
+            out = model(
+                corrupt_features(x, config.noise_std, noise),
+                masked,
+                corrupt_features(x, config.noise_std, noise),
+                diffused,
+                original,
+            )
+            combined = out.consensus
+            if "sample" in active:
+                terms["sample"] = correlation_loss(out.first, out.second)
+            if "feature" in active:
+                terms["feature"] = feature_correlation(
+                    out.first,
+                    out.second,
+                    order,
+                    groups,
+                    weighting=config.feature_weighting,
+                )
+        else:
+            combined = backbone(x, original)
+        if "propagation" in active:
+            terms["propagation"] = propagation_loss(combined.z, row_adj)
+        terms["reconstruction"] = reconstruction_loss(
+            combined, x, original, mean=True, adjacency_weight=config.adjacency_weight
+        )
+        with torch.no_grad():
+            target = target_distribution(soft_assignments(combined.z, backbone.centers))
+        terms["kl"] = triplet_kl(
+            combined, backbone.centers, target, mean=True, mode=config.kl_mode
+        )
+        # Equations 11–12. Disabled ablation terms contribute exactly zero.
+        loss = (
+            terms["reconstruction"]
+            + config.kl_weight * terms["kl"]
+            + terms.get("sample", 0)
+            + terms.get("feature", 0)
+            + config.gamma * terms.get("propagation", 0)
+        )
+        total = _step(loss, optimizer)
+        values = {
+            "total": total,
+            **{name: value.item() for name, value in terms.items()},
+        }
+        for name, value in values.items():
+            history[name].append(value)
+        if on_epoch is not None:
+            on_epoch(epoch, values)
+
+    # Re-encode after the last update. Retain both structural views, remove noise.
+    model.eval()
+    with torch.no_grad():
+        if two_views:
+            a, b = model.encode_views(x, masked, x, diffused)
+            z = (a.z + b.z) / 2
+        else:
+            z = backbone.encode(x, original).z
+    return TrainingResult(backbone, z.cpu().numpy(), history)

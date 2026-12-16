@@ -54,6 +54,9 @@ stage belongs in the two-view training loop.
 
 ## Interface for DCRN
 
+The [two-view trainer](dcrn.md) uses this interface. Its
+[DCRN module](../src/models/dcrn.py) wraps an initialized DFCN instance.
+
 Call `encode` on one network twice to share parameters. Its three tensors
 `z_ae`, `z_igae` and `z` are all shaped `[nodes, latent_dim]`. Each view must
 use the same node order. Pass the prepared adjacency for each view directly.
@@ -75,10 +78,10 @@ combined = Embeddings(
 output = backbone.decode(combined, a_decode)
 ```
 
-Averaging the two fused embeddings follows DCRN equation 9. Averaging the
-branch embeddings for this example is an integration choice. Keep the original
-views available for correlation losses. The view builder, DICR loss and
-decoder graph selection belong to the DCRN implementation.
+Averaging the two fused embeddings follows DCRN equation 9. The trainer
+also averages the branch embeddings for the triplet KL loss, preserves
+both fused views for correlation losses and decodes on the original
+symmetrically normalized graph.
 
 ## Equations and implementation choices
 
