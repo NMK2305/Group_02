@@ -32,7 +32,8 @@ the clean joint checkpoints and store scores as fractions.
   normalization raised clean joint ACC from 61.10% to 71.97%. I added this
   comparison after seeing the row-normalized results, so it is exploratory.
 - Under row normalization, node-specific weights slightly reduced raw ACC.
-  A symmetric scalar control is still needed to isolate fusion in that setting.
+  The [ten-seed follow-up](dblp-validation.md) compares both fusion rules
+  under symmetric normalization.
 - The two previous schedules reuse the same seed 3 raw checkpoint from
   [the backbone diagnostics](backbone.md#fine-tuning-diagnostics). A keeps
   the original centers and refreshes every epoch. J4 reinitializes centers

@@ -150,6 +150,10 @@ and KL choices on the cached DBLP graph, run
 uv run --locked python -m scripts.diagnose_revised_dblp --seeds 3 --epochs 40
 ```
 
+The [ten-seed DBLP validation](docs/dblp-validation.md) compares the revised
+model with shared scalar fusion and the earlier J4 schedule at epoch 40.
+Run `uv run --locked python -m scripts.validate_dblp` to reproduce the study.
+
 This short CPU check runs all optimizer stages using DBLP. It uses one epoch
 per stage so the output only verifies the integration. See the
 [backbone guide](docs/backbone.md) for the longer schedule, known performance

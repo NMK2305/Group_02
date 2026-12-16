@@ -29,8 +29,9 @@ def run(
     *,
     normalization="row",
     fusions=("node", "scalar"),
+    kl_modes=("branches", "mixture"),
 ):
-    """Fit both fusion variants, then replay each checkpoint with both KL losses."""
+    """Fit selected fusion variants, then replay each checkpoint with the requested KL losses."""
     graph = load_dataset("dblp", offline=True)
     features = PCA(50, svd_solver="full").fit_transform(
         graph.features.toarray().astype("float64")
@@ -88,7 +89,7 @@ def run(
             )
 
         yield score(fit.embedding, "none", 0)
-        for mode in ("branches", "mixture"):
+        for mode in kl_modes:
             model = load_pretrained(checkpoint, device=device)
             config = replace(base, kl_mode=mode, finetune_epochs=epochs)
             losses = fine_tune(model, x, adj, config, seed=seed)
