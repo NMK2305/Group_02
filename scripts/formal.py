@@ -4,6 +4,7 @@ import argparse
 import csv
 import json
 import math
+import os
 from dataclasses import asdict, replace
 from pathlib import Path
 from statistics import mean, pstdev
@@ -163,7 +164,10 @@ def checkpoint_for(args, dataset, seed, directory):
     return path
 
 
-def run_seed(root, dataset, seed, models, device, smoke, log=True):
+def run_seed(root, dataset, seed, models, device, smoke, log=True, *, online=False):
+    """Save and validate each endpoint before logging it to the selected destination."""
+    if online and (smoke or not log or not os.environ.get("WANDB_API_KEY", "").strip()):
+        raise ValueError("Online logging requires a formal run and WANDB_API_KEY")
     if runner.source_digest() != FROZEN:
         raise ValueError("Source differs from the frozen backbone")
     torch.set_num_threads(1)
@@ -186,7 +190,6 @@ def run_seed(root, dataset, seed, models, device, smoke, log=True):
                 "--output",
                 str(directory.parent),
                 *(["--smoke"] if smoke else []),
-                *(["--wandb-offline"] if log else []),
             ],
             resume=True,
         )
@@ -199,9 +202,17 @@ def run_seed(root, dataset, seed, models, device, smoke, log=True):
         validate(record, dataset, seed, model, smoke)
         if record["checkpoint_sha256"] != _digest(path) or record["device"] != device:
             raise ValueError(f"Mismatched checkpoint or device for {report}")
-        if log and not record.get("wandb_id"):
-            record["wandb_id"] = runner.log_offline(record)
-            save(report, record)
+        if log:
+            if online and record.get("wandb_mode") != "online":
+                if record.get("wandb_id"):
+                    record.setdefault("offline_wandb_id", record["wandb_id"])
+                record["wandb_id"] = runner.log_run(record, online=True)
+                record["wandb_mode"] = "online"
+                save(report, record)
+            elif not online and not record.get("wandb_id"):
+                record["wandb_id"] = runner.log_run(record, online=False)
+                record["wandb_mode"] = "offline"
+                save(report, record)
 
 
 def references():
@@ -388,7 +399,13 @@ def main(argv=None):
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--output", type=Path, default=DEFAULT)
     parser.add_argument("--smoke", action="store_true")
-    parser.add_argument("--no-wandb", action="store_true")
+    logging = parser.add_mutually_exclusive_group()
+    logging.add_argument("--no-wandb", action="store_true")
+    logging.add_argument(
+        "--wandb-online",
+        action="store_true",
+        help="Upload completed neural runs not yet synced online to W&B",
+    )
     parser.add_argument("--summarize", action="store_true")
     args = parser.parse_args(argv)
     allowed, models = STUDIES[args.study]
@@ -412,6 +429,7 @@ def main(argv=None):
                     args.device,
                     args.smoke,
                     not args.no_wandb,
+                    online=args.wandb_online,
                 )
                 summarize(root, args.smoke)
     else:

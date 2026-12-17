@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import subprocess
 from dataclasses import asdict, replace
 from itertools import product
@@ -71,20 +72,31 @@ def prepare(graph, features, seed, args):
     return path
 
 
-def log_offline(record):
-    """Record epoch losses, configuration and fixed endpoint scores locally."""
+WANDB_PROJECT = "dcrn-reproduction"
+WANDB_ENTITY = "nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm"
+
+
+def log_run(record, *, online=False):
+    """Log this completed model's history and scores and return its W&B run ID."""
     import wandb
 
+    project = os.environ.get("WANDB_PROJECT", "").strip() or WANDB_PROJECT
+    entity = (
+        os.environ.get("WANDB_ENTITY", "").strip() or WANDB_ENTITY
+        if online
+        else None
+    )
     snapshots = {g["epoch"]: g for g in record["gradients"]}
     with wandb.init(
-        project="dcrn-reproduction",
+        project=project,
+        entity=entity,
         group=record.get("experiment", "dcrn-integration"),
         name=(
             f"{record['dataset']}-{record.get('experiment', record['variant'])}-"
             f"{record['seed']}-{record['correlation_mode']}-{record['propagation_mode']}"
             f"-gamma-{record['gamma']}"
         ),
-        mode="offline",
+        mode="online" if online else "offline",
         save_code=False,
         config={
             k: v
@@ -303,7 +315,7 @@ def run(args, *, checkpoint=None, experiment=None):
             report = folder / f"{experiment or variant}.json"
             try:
                 if args.wandb_offline:
-                    record["wandb_id"] = log_offline(record)
+                    record["wandb_id"] = log_run(record)
             finally:
                 # Preserve the full trial even when the optional logger fails.
                 with atomic_output(report) as tmp:

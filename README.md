@@ -4,11 +4,19 @@ This project investigates whether reducing correlations between nodes and
 between feature dimensions improves clustering on attributed graphs.
 
 **Formal experiments in progress.** The frozen independent target is DCRN-A.
-Start with the [Colab guide and protocol](docs/formal.md), the
-[Table 3 notebook](notebooks/01_main_experiments.ipynb) and the
-[coverage table](results/formal/main.csv). The earlier ten-seed DBLP study
-reached 67.19% ACC against 79.66%. The [gap analysis](docs/formal.md#where-the-dblp-gap-appears)
-keeps those measurements separate from the new runs. W&B logging is offline.
+This branch (`feat/experiments`) focuses on the **main Table 3 reproduction** and
+the **Wiki new-dataset evaluation**. Start with the
+[Kaggle notebook](notebooks/kaggle/01_main_experiments_kaggle.ipynb) or the
+Colab notebooks ([Table 3 main](notebooks/01_main_experiments.ipynb) and
+[Wiki transfer](notebooks/09_new_dataset.ipynb)), which support direct `git clone`
+with automatic SHA-256 dataset downloads as well as offline ZIP bundles. See the
+[formal guide](docs/formal.md) and the [coverage table](results/formal/main.csv).
+The earlier ten-seed DBLP study reached 67.19% ACC against 79.66%; the
+[gap analysis](docs/formal.md#where-the-dblp-gap-appears) keeps those
+measurements separate from the new runs. W&B logging defaults to offline, with
+optional direct uploads to
+[dcrn-reproduction](https://wandb.ai/nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm/dcrn-reproduction)
+([upload guide](docs/formal.md#optional-wb-uploads)).
 
 ## Paper and scope
 
@@ -335,27 +343,27 @@ the saved results or repeat the fits on CPU or CUDA. The
 DFCN in DCRN Table 3. The [observations](results/summaries/dfcn_acm.csv)
 include checkpoint hashes and offline W&B IDs.
 
-## Formal experiments in Google Colab
+## Formal experiments in Google Colab and Kaggle
 
-| Notebook | Comparison | Output |
-| --- | --- | --- |
-| [01 Main](notebooks/01_main_experiments.ipynb) | Table 3 on the six original datasets | [Scores](results/formal/main.csv) |
-| [02 Paper ablation](notebooks/02_paper_ablation.ipynb) | Table 4 | [Scores](results/formal/paper.csv) |
-| [03 Dual reduction](notebooks/03_dual_reduction.ipynb) | Figure 5 | [Scores](results/formal/dual.csv) |
-| [08 Edge selection](notebooks/08_custom_ablation.ipynb) | Matched 10% edge removal on DBLP and ACM | [Scores](results/formal/custom.csv) |
-| [09 Transfer](notebooks/09_new_dataset.ipynb) | Wiki, 17 classes | [Scores](results/formal/wiki.csv) |
+This branch keeps only the **main Table 3 comparison** and the **Wiki new-dataset evaluation** (paper and custom ablation notebooks are maintained on a separate branch). All formal notebooks support direct `git clone` with automatic dataset download and SHA-256 verification, as well as optional offline ZIP bundles and direct W&B sync (`sync_wandb = True`).
+
+| Notebook | Platform | Scope | Output | W&B Project |
+| --- | --- | --- | --- | --- |
+| [01_main_experiments.ipynb](notebooks/01_main_experiments.ipynb) | Google Colab / Jupyter | Table 3 on the six original datasets (`main`) | [main.csv](results/formal/main.csv) | [dcrn-reproduction](https://wandb.ai/nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm/dcrn-reproduction) |
+| [09_new_dataset.ipynb](notebooks/09_new_dataset.ipynb) | Google Colab / Jupyter | New dataset transfer on Wiki, 17 classes (`wiki`) | [wiki.csv](results/formal/wiki.csv) | [dcrn-reproduction](https://wandb.ai/nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm/dcrn-reproduction) |
+| [01_main_experiments_kaggle.ipynb](notebooks/kaggle/01_main_experiments_kaggle.ipynb) | Kaggle | Combined runner for `main` and `wiki` | [main.csv](results/formal/main.csv) / [wiki.csv](results/formal/wiki.csv) | [dcrn-reproduction](https://wandb.ai/nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm/dcrn-reproduction) |
 
 Use the [Python entry point](notebooks/01_main_experiments.py) from the repository root.
 
 ```sh
 uv run --locked python notebooks/01_main_experiments.py --smoke --datasets dblp --no-wandb
 uv run --locked python notebooks/01_main_experiments.py --study main --datasets dblp --seeds 0 --device cpu
+uv run --locked python notebooks/01_main_experiments.py --study wiki --datasets wiki --seeds 0 --device cpu
 ```
 
-The ten-seed protocol, [paired differences](results/formal/pairs.csv), W&B
-logging and packaging instructions are in the [guide](docs/formal.md).
-Notebook numbers 04–07 remain reserved for optional readout, visualization
-and GPU memory studies. The 00 marimo notebooks document earlier diagnostics.
+The ten-seed protocol, [paired differences](results/formal/pairs.csv), W&B online
+sync, and packaging instructions are in the [formal guide](docs/formal.md).
+The `00_*.py` marimo notebooks document earlier backbone diagnostics.
 
 ## Repository layout
 
@@ -367,7 +375,7 @@ Local downloads, processed caches and model weights under `data/` and
 | `src/` and `src/models/` | Shared data, evaluation, training, and model code |
 | `configs/` | Pinned dataset registry and experiment settings |
 | `tests/` | Checks for preprocessing, metrics, losses, and models |
-| `notebooks/` | Colab experiments and historical marimo diagnostics |
+| `notebooks/` | Kaggle and Colab experiments and historical marimo diagnostics |
 | `results/` | Tables, figures, and run summaries |
 
 ## Team

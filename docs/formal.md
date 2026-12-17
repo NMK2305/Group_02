@@ -1,31 +1,50 @@
 # DCRN-A formal experiments
 
+## Optional W&B uploads
+
+Create a personal key on [W&B's authorization page](https://wandb.ai/authorize). Store it as `WANDB_API_KEY` in each platform's Secrets panel (Colab Secrets or Kaggle Add-ons → Secrets) and grant access only to the trusted notebook. Each teammate uses their own key. Keep credentials out of cells, shared files, and Git.
+
+1. Enable Internet access. On Kaggle leave `log_wandb = True`.
+2. Set `mode = "formal"` and `sync_wandb = True` for `main` or `wiki`. Review and smoke modes never upload.
+3. With sync enabled, the notebook passes `WANDB_API_KEY` to the training subprocess with `--wandb-online`. Each completed neural model logs its 400-epoch loss history and endpoint scores to [dcrn-reproduction](https://wandb.ai/nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm/dcrn-reproduction) ([CoreWeave W&B workspace](https://forge.coreweave.com/wandb/nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm/dcrn-reproduction/workspace)) after saving and validating its JSON. If login fails, fix the secret and rerun with the same output directory; local checkpoints and JSON files are preserved.
+4. Any previously completed endpoint that only has an offline W&B ID is automatically upgraded to online when you rerun with `sync_wandb = True`, without retraining. Endpoints already marked `wandb_mode = "online"` are skipped so no duplicates are created.
+5. Run the notebook's **Sync formal summary tables to W&B** cell (`sync_summary_tables = True`) to upload the aggregated CSV tables (`main.csv`, `wiki.csv`, `pairs.csv`, `endpoints.csv`, `attributes.csv`) via `scripts.tracking_snapshot --wandb-online`.
+
+For terminal runs, export `WANDB_API_KEY` (and optionally `WANDB_ENTITY` / `WANDB_PROJECT`) and pass `--wandb-online` to `scripts.formal` and `scripts.tracking_snapshot`. Logging defaults to offline.
+
+## Run on Kaggle
+
+1. Import [the Kaggle notebook](../notebooks/kaggle/01_main_experiments_kaggle.ipynb). With **Internet ON** and `source_mode = "auto"` (default), the notebook clones the repository (`feat/experiments`), verifies the frozen `src/` digest, and automatically downloads verified benchmark archives with SHA-256 checks. Alternatively, attach `dist/DCRN-Kaggle.zip` as a **private dataset** (keeping the inner `.bin` files intact) to run completely offline.
+2. Run all cells with `mode = "smoke"` for a DBLP sanity check, or set `mode = "review"` to inspect the saved CPU tables. For the full schedule, select a GPU, set `mode = "formal"`, and run one dataset and an inclusive seed range at a time (`last_seed = 9` for seeds `0–9`). The optional `run_attributes` control always fits ten CPU K-means seeds for the selected graph.
+3. Choose `study = "main"` (Table 3 on `dblp`, `cite`, `acm`, `amap`, `pubmed`, `corafull`) or `study = "wiki"` (`dataset = "wiki"`, 17 classes). Both studies share the exact frozen training and scoring code as Colab. Set `sync_wandb = True` (with `log_wandb = True` and `WANDB_API_KEY` in Kaggle Secrets) to upload runs and summary tables directly. If W&B is unavailable, `log_wandb = False` retains local scores and histories.
+4. Save the Kaggle version with the entire output directory under `/kaggle/working/dcrn/`. To continue later, attach the saved output as another input and set `resume_from` to the previous device and PyTorch version folder containing `runs/` before running all cells in a fresh workspace. The notebook copies files once and keeps existing local progress on subsequent runs. Reuse the same device type and PyTorch version.
+
+To build the optional private offline bundle locally, run `python -m src.data all` and then `python -m scripts.package_kaggle` from the repository root. The ZIP is excluded from Git and contains code, configurations, seven verified datasets, and review tables, while excluding model weights, credentials, and W&B logs.
+
 ## Run in Google Colab
 
-1. Open one of the five numbered `.ipynb` files from [notebooks](../notebooks) in Colab. Upload the local **DCRN-Colab.zip** when the first cell requests it. The archive includes the code, seven pinned archives and saved tables. No repository credentials are needed.
-2. Run **review** first. It reads a packaged snapshot. Select **smoke** for a one-epoch check per stage. Smoke outputs live under a separate directory and never enter paper comparisons.
-3. Select **formal**, choose a dataset and an inclusive seed interval within 0–9. Use a GPU runtime for training. Leave Drive persistence enabled to save checkpoints, full JSON records, CSV exports and offline W&B logs across sessions. Reuse that location across studies. Use one writer per output root. Review mode always displays the packaged snapshot.
-4. Repeat interrupted commands with the same device, PyTorch version and output root. An interrupted model starts again at its joint checkpoint. Completed models are validated and skipped. A changed environment needs a separate root. CPU and GPU results for one dataset cannot be pooled. Do not select the best-performing seeds.
-5. Inspect `endpoints.csv`, each study CSV and `pairs.csv`. A missing reference or an incomplete ten-seed group has no calculated gap. The formal plan is 400 neural endpoints after reusing shared controls, plus 70 optional raw K-means fits. The large graphs require dense exact PPR and full reconstruction. A 19,793 × 19,793 float32 array alone needs 1.46 GiB. Avoid simultaneous large jobs. Running out of memory leaves that endpoint missing. No graph subsampling or reduced schedule is substituted.
+1. Open [01_main_experiments.ipynb](../notebooks/01_main_experiments.ipynb) (Table 3) or [09_new_dataset.ipynb](../notebooks/09_new_dataset.ipynb) (Wiki) in Google Colab. Leave `load_source = "git"` (default) to clone `https://github.com/eiwik1402/clustering.git` (`feat/experiments`) and download verified datasets automatically. Alternatively, switch to `load_source = "zip"` to upload a local **DCRN-Colab.zip** archive.
+2. Run **review** first to inspect the saved snapshot, or **smoke** for a one-epoch integration check per stage. Smoke outputs live under a separate directory and never enter formal comparisons.
+3. Select **formal**, choose a dataset and an inclusive seed interval within `0–9`, and use a GPU runtime. Leave `save_to_drive = True` to store checkpoints, full JSON records, CSV exports, and W&B logs across sessions. Reuse the same output root across sessions and avoid concurrent writers to the same directory.
+4. Repeat interrupted commands with the same device, PyTorch version, and output root. An interrupted model restarts from its saved joint checkpoint; completed models are validated and skipped. CPU and GPU results for one dataset cannot be pooled. Do not select best-performing seeds.
+5. Enable `sync_wandb = True` (with `WANDB_API_KEY` in Colab Secrets) to upload completed neural runs during training and formal summary tables in Section 6.
+6. Inspect `endpoints.csv`, `main.csv`, `wiki.csv`, and `pairs.csv`. A missing reference or an incomplete ten-seed group leaves `gap_pp` and `relative_error_pct` blank. PUBMED and CORAFULL require dense exact PPR and full reconstruction (a 19,793 × 19,793 float32 matrix alone takes 1.46 GiB); avoid simultaneous large jobs and never substitute graph subsampling or a reduced schedule.
 
 ### Terminal equivalent
 
-Run from the repository root after preparing all datasets. Use a separate output path for each runtime. The following commands share initialization files and skip completed variants.
+Run from the repository root after preparing the datasets. Use a separate output path for each runtime. The following commands share initialization checkpoints and skip completed variants.
 
 ```sh
-python -m src.data all --offline
+python -m src.data all
 out=runs/colab-cuda
 python notebooks/01_main_experiments.py --study main --device cuda --output "$out"
-python -m scripts.formal --study paper --device cuda --output "$out"
-python -m scripts.formal --study dual --device cuda --output "$out"
-python -m scripts.formal --study custom --device cuda --output "$out"
 python -m scripts.formal --study wiki --device cuda --output "$out"
 python -m scripts.attribute_control --output "$out"
 python -m scripts.formal --summarize --output "$out"
 python -m scripts.tracking_snapshot --output "$out"
 ```
 
-Use `--datasets dblp --seeds 0` to restrict a neural study. The default CPU output is `results/formal`. Rebuild the local Colab package with `python -m scripts.package_colab` after refreshing the tables. Packaging preserves the exported snapshot even if new runs finish during the build. Keep the archive private because it includes the local benchmark copies. No API key, local account file, model weight or W&B binary is packaged. Only the curated CPU evidence and the code needed to repeat the experiments are included. W&B uses project `dcrn-reproduction` in offline mode. The `tracking_snapshot` command adds a local summary run containing all current tables. Its `tracking.json` receipt records the ID and CSV hashes. Set `--no-wandb` on the training command to disable per-model logging. No public project or submission is claimed.
+Add `--wandb-online` (with `WANDB_API_KEY` exported) to upload completed neural runs and summary tables online. Use `--datasets dblp --seeds 0` to restrict a neural study. The default CPU output is `results/formal`. Rebuild the optional local Colab archive with `python -m scripts.package_colab` after refreshing the tables. Packaging preserves the exported snapshot and excludes API keys, local account files, model weights, and W&B binaries. W&B uses project `dcrn-reproduction` in offline mode by default; pass `--no-wandb` to disable per-model logging.
 
 ## What is frozen
 
