@@ -3,15 +3,12 @@
 This project investigates whether reducing correlations between nodes and
 between feature dimensions improves clustering on attributed graphs.
 
-**Status** — The data pipeline downloads, verifies and prepares all six DCRN
-benchmarks and Wiki. The shared evaluation module scores predictions, summarizes
-seeds and compares means with the paper. The [DFCN backbone](docs/backbone.md)
-supports pretraining, checkpoint reuse and single-view fine-tuning.
-The [experiment review](docs/backbone-results.md) covers DBLP, ACM, CITE
-and AMAP, including a readout for pretrained checkpoints. The
-[two-view DCRN trainer](docs/dcrn.md) supports a shared DFCN initialization
-and the Table 4 and Figure 5 ablations. The six-dataset comparison and public
-runs are pending.
+**Formal experiments in progress.** The frozen independent target is DCRN-A.
+Start with the [Colab guide and protocol](docs/formal.md), the
+[Table 3 notebook](notebooks/01_main_experiments.ipynb) and the
+[coverage table](results/formal/main.csv). The earlier ten-seed DBLP study
+reached 67.19% ACC against 79.66%. The [gap analysis](docs/formal.md#where-the-dblp-gap-appears)
+keeps those measurements separate from the new runs. W&B logging is offline.
 
 ## Paper and scope
 
@@ -338,30 +335,27 @@ the saved results or repeat the fits on CPU or CUDA. The
 DFCN in DCRN Table 3. The [observations](results/summaries/dfcn_acm.csv)
 include checkpoint hashes and offline W&B IDs.
 
-## Planned experiments
+## Formal experiments in Google Colab
 
-| Notebook in `notebooks/` | Experiment | Data | Molab | W&B |
-| --- | --- | --- | --- | --- |
-| `01_main_experiments.py` | Table 3 performance comparison | All six | Pending | Pending |
-| `02_paper_ablation.py` | Table 4 correlation reduction and propagation regularization | All six | Pending | Pending |
-| `03_dual_reduction.py` | Figure 5 sample and feature correlation reduction | All six | Pending | Pending |
-| `04_readout_sensitivity.py` | Figure 6 sensitivity to the readout size K | All six | Pending | Pending |
-| `05_embedding_visualization.py` | Figure 4 t-SNE plots | DBLP, ACM | Pending | Pending |
-| `06_collapse_heatmaps.py` | Figure 1 node similarity heatmaps | ACM | Pending | Pending |
-| `07_memory.py` | GPU memory comparison with MVGRL | DBLP, CITE, ACM | Pending | Pending |
-| `08_custom_ablation.py` | Similarity-based vs random edge removal | DBLP, ACM | Pending | Pending |
-| `09_new_dataset.py` | Transfer to a graph with 17 classes | Wiki | Pending | Pending |
+| Notebook | Comparison | Output |
+| --- | --- | --- |
+| [01 Main](notebooks/01_main_experiments.ipynb) | Table 3 on the six original datasets | [Scores](results/formal/main.csv) |
+| [02 Paper ablation](notebooks/02_paper_ablation.ipynb) | Table 4 | [Scores](results/formal/paper.csv) |
+| [03 Dual reduction](notebooks/03_dual_reduction.ipynb) | Figure 5 | [Scores](results/formal/dual.csv) |
+| [08 Edge selection](notebooks/08_custom_ablation.ipynb) | Matched 10% edge removal on DBLP and ACM | [Scores](results/formal/custom.csv) |
+| [09 Transfer](notebooks/09_new_dataset.ipynb) | Wiki, 17 classes | [Scores](results/formal/wiki.csv) |
 
-The target is ten seeds per configuration. Report mean and standard deviation
-for accuracy (ACC), normalized mutual information (NMI), adjusted Rand index
-(ARI), and macro F1. Match cluster IDs to class IDs with the Hungarian
-algorithm for ACC and macro F1. Use ground-truth assignments only for
-evaluation. Compare reproduced means with published values using relative
-error and report the original implementation's results separately.
+Use the [Python entry point](notebooks/01_main_experiments.py) from the repository root.
 
-The public Weights & Biases project link will be added with the first runs.
-Each run should record the dataset version, model, seed, configuration,
-commit, losses, and final metrics. Keep API keys out of version control.
+```sh
+uv run --locked python notebooks/01_main_experiments.py --smoke --datasets dblp --no-wandb
+uv run --locked python notebooks/01_main_experiments.py --study main --datasets dblp --seeds 0 --device cpu
+```
+
+The ten-seed protocol, [paired differences](results/formal/pairs.csv), W&B
+logging and packaging instructions are in the [guide](docs/formal.md).
+Notebook numbers 04–07 remain reserved for optional readout, visualization
+and GPU memory studies. The 00 marimo notebooks document earlier diagnostics.
 
 ## Repository layout
 
@@ -373,11 +367,12 @@ Local downloads, processed caches and model weights under `data/` and
 | `src/` and `src/models/` | Shared data, evaluation, training, and model code |
 | `configs/` | Pinned dataset registry and experiment settings |
 | `tests/` | Checks for preprocessing, metrics, losses, and models |
-| `notebooks/` | One marimo notebook per experiment |
+| `notebooks/` | Colab experiments and historical marimo diagnostics |
 | `results/` | Tables, figures, and run summaries |
 
 ## Team
 
-| Name | Student ID (MSSV) | Responsibilities |
-| --- | --- | --- |
-| Pending | Pending | Pending |
+| Name | Student ID (MSSV) |
+| --- | --- |
+| Nguyễn Minh Khoa | 24127188 |
+| Hoàng Trung Kiên | 24127194 |

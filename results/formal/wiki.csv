@@ -1,0 +1,13 @@
+dataset,model,metric,n,status,mean_pct,std_pct,paper_pct,paper_std_pct,gap_pp,relative_error_pct
+wiki,DCRN-A,acc,1,partial,45.11434511434512,,,,,
+wiki,DCRN-A,nmi,1,partial,42.39565561025109,,,,,
+wiki,DCRN-A,ari,1,partial,18.795033524624614,,,,,
+wiki,DCRN-A,macro_f1,1,partial,36.47009985854916,,,,,
+wiki,DFCN,acc,0,pending,,,,,,
+wiki,DFCN,nmi,0,pending,,,,,,
+wiki,DFCN,ari,0,pending,,,,,,
+wiki,DFCN,macro_f1,0,pending,,,,,,
+wiki,K-Means,acc,10,complete,31.284823284823283,3.8127424434822954,,,,
+wiki,K-Means,nmi,10,complete,27.64349179971772,4.127803060539971,,,,
+wiki,K-Means,ari,10,complete,3.9071394776390282,0.9981386850537066,,,,
+wiki,K-Means,macro_f1,10,complete,17.95906127485507,3.4340972489281927,,,,

@@ -78,9 +78,9 @@ def log_offline(record):
     snapshots = {g["epoch"]: g for g in record["gradients"]}
     with wandb.init(
         project="dcrn-reproduction",
-        group="dcrn-integration",
+        group=record.get("experiment", "dcrn-integration"),
         name=(
-            f"{record['dataset']}-{record['variant']}-"
+            f"{record['dataset']}-{record.get('experiment', record['variant'])}-"
             f"{record['seed']}-{record['correlation_mode']}-{record['propagation_mode']}"
             f"-gamma-{record['gamma']}"
         ),
@@ -102,7 +102,7 @@ def log_offline(record):
         return run.id
 
 
-def parse_args():
+def parse_args(argv=None, *, resume=False):
     """Validate the requested graph, checkpoint source, and experiment scope."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--dataset", choices=DATASETS, default="dblp")
@@ -147,7 +147,7 @@ def parse_args():
     schedule = p.add_mutually_exclusive_group()
     schedule.add_argument("--smoke", action="store_true", help="One epoch per stage")
     schedule.add_argument("--epochs", type=int, default=400)
-    args = p.parse_args()
+    args = p.parse_args(argv)
     if len(set(args.gamma)) != len(args.gamma) or any(
         g < 0 or not math.isfinite(g) for g in args.gamma
     ):
@@ -172,8 +172,10 @@ def parse_args():
         p.error("Provide unique variants and seeds")
     if any(not 0 <= s < 2**32 for s in args.seeds):
         p.error("Seeds must be unsigned 32-bit integers")
-    if args.output.exists() and (
-        not args.output.is_dir() or any(args.output.iterdir())
+    if (
+        not resume
+        and args.output.exists()
+        and (not args.output.is_dir() or any(args.output.iterdir()))
     ):
         p.error("Use an empty output directory to preserve previous results")
     return args
@@ -190,7 +192,13 @@ def source_digest():
 
 def main():
     """Run the paper schedule or a short check and export per-seed scores."""
-    args = parse_args()
+    run(parse_args())
+
+
+def run(args, *, checkpoint=None, experiment=None):
+    """Allow the formal suite to supply its verified joint checkpoint."""
+    if checkpoint is not None and len(args.seeds) != 1:
+        raise ValueError("A shared checkpoint requires exactly one seed")
     config = DCRNConfig(
         epochs=1 if args.smoke else args.epochs,
         lr=LEARNING_RATES[args.dataset],
@@ -212,9 +220,16 @@ def main():
         ["git", "rev-parse", "HEAD"], cwd=PROJECT, capture_output=True, text=True
     )
     source_sha256 = source_digest()
+    snapshot = PROJECT / "snapshot.json"
+    git_head = git.stdout.strip()
+    if snapshot.exists():
+        manifest = json.loads(snapshot.read_text())
+        if manifest["source_sha256"] != source_sha256:
+            raise ValueError("Packaged training code differs from the snapshot")
+        git_head = manifest["git_head"]
     rows = []
     for seed in args.seeds:
-        path = prepare(graph, features, seed, args)
+        path = checkpoint or prepare(graph, features, seed, args)
         saved = torch.load(path, map_location="cpu", weights_only=True)
         digest = _digest(path)
         for variant, gamma in product(args.variants, args.gamma):
@@ -273,17 +288,19 @@ def main():
                 config=asdict(cfg),
                 pretraining=saved["config"],
                 architecture=model.architecture,
-                git_head=git.stdout.strip(),
+                git_head=git_head,
                 source_sha256=source_sha256,
                 torch_version=str(torch.__version__),
                 scores=scores,
                 losses=fit.loss_history,
                 gradients=snapshots,
             )
+            if experiment:
+                record["experiment"] = experiment
             folder = args.output / f"seed-{seed}"
             if len(args.gamma) > 1:
                 folder /= f"gamma-{gamma}"
-            report = folder / f"{variant}.json"
+            report = folder / f"{experiment or variant}.json"
             try:
                 if args.wandb_offline:
                     record["wandb_id"] = log_offline(record)
@@ -291,6 +308,9 @@ def main():
                 # Preserve the full trial even when the optional logger fails.
                 with atomic_output(report) as tmp:
                     tmp.write_text(json.dumps(record, allow_nan=False) + "\n")
+            if experiment:
+                print(experiment, seed, scores, flush=True)
+                continue
             rows.append(dict(**identity, **scores, wandb_id=record.get("wandb_id")))
             with atomic_output(args.output / "scores.csv") as tmp:
                 tmp.write_text(csv_text(rows))
