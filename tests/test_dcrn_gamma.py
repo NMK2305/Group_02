@@ -4,7 +4,7 @@ import json
 import unittest
 from dataclasses import asdict, replace
 
-from scripts.analyze_dcrn_gamma import TERMS, summarize, validate
+from scripts.analyze_dcrn_gamma import TERMS, paired_effects, summarize, validate
 from src.data import DATASETS
 from src.metrics import METRICS
 from src.train import revised_dblp
@@ -56,6 +56,44 @@ class GammaTest(unittest.TestCase):
         self.assertEqual(first["wins"], 1)
         self.assertAlmostEqual(first["change_vs_1000_pp"], 4)
         self.assertAlmostEqual(first["change_std_pp"], 6)
+        enabled = next(summarize(runs, (0, 1), (1000, 0), reference=0))
+        self.assertAlmostEqual(enabled["change_vs_0_pp"], -4)
+        self.assertEqual(enabled["wins"], 1)
+        effects = list(paired_effects(runs, (1, 0)))
+        self.assertEqual([r["seed"] for r in effects], [1, 0])
+        self.assertAlmostEqual(effects[0]["acc_on_minus_off_pp"], 2)
+        self.assertAlmostEqual(effects[1]["acc_on_minus_off_pp"], -10)
+        self.assertEqual(effects[1]["ari_on_minus_off_pp"], 0)
+
+    def test_legacy_settings_and_branch_layer_pairs_stay_separate(self):
+        old = record(1000)
+        del old["config"]["propagation_mode"], old["config"]["branch_weights"]
+        validate([old], "dblp", [3], [1000])
+        rows = [record(gamma) for gamma in (0, 1000)]
+        for r in rows:
+            r.update(correlation_mode="branches", propagation_mode="layers")
+            r["config"].update(
+                propagation_mode="layers", branch_weights=[0.01, 10, 0.5, 0.5]
+            )
+        validate(
+            rows,
+            "dblp",
+            [3],
+            [0, 1000],
+            correlation_mode="branches",
+            propagation_mode="layers",
+        )
+        with self.assertRaises(ValueError):
+            validate(rows, "dblp", [3], [0, 1000])
+        with self.assertRaises(ValueError):
+            validate(
+                [rows[0], old],
+                "dblp",
+                [3],
+                [0, 1000],
+                correlation_mode="branches",
+                propagation_mode="layers",
+            )
 
     def test_invalid_pair(self):
         a, b = record(0), record(1000)

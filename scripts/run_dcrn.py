@@ -33,6 +33,20 @@ LEARNING_RATES = {
 }
 
 
+def branch_weights(dataset):
+    """Branch-level sample and feature coefficients from the authors' release."""
+    return (
+        (0.01, 10.0, 0.5, 0.5) if dataset in {"dblp", "acm"} else (0.1, 5.0, 1.0, 1.0)
+    )
+
+
+def features_for(graph):
+    features = graph.features.toarray()
+    if graph.spec.name == "dblp":
+        features = PCA(50, svd_solver="full").fit_transform(features.astype("float64"))
+    return features
+
+
 def prepare(graph, features, seed, args):
     """Return one joint checkpoint per seed, shared by all requested variants."""
     if args.validated_dblp:
@@ -65,7 +79,11 @@ def log_offline(record):
     with wandb.init(
         project="dcrn-reproduction",
         group="dcrn-integration",
-        name=f"{record['dataset']}-{record['variant']}-{record['seed']}-gamma-{record['gamma']}",
+        name=(
+            f"{record['dataset']}-{record['variant']}-"
+            f"{record['seed']}-{record['correlation_mode']}-{record['propagation_mode']}"
+            f"-gamma-{record['gamma']}"
+        ),
         mode="offline",
         save_code=False,
         config={
@@ -91,6 +109,8 @@ def parse_args():
     p.add_argument("--seeds", type=int, nargs="+", default=[0])
     p.add_argument("--variants", nargs="+", choices=VARIANTS, default=["Baseline-P-D"])
     p.add_argument("--fusion", choices=("node", "scalar"), default="node")
+    p.add_argument("--propagation-mode", choices=("fused", "layers"), default="fused")
+    p.add_argument("--correlation-mode", choices=("fused", "branches"), default="fused")
     p.add_argument("--kl-mode", choices=("mixture", "branches"), default="mixture")
     p.add_argument(
         "--feature-weighting", choices=("expanded", "balanced"), default="expanded"
@@ -176,6 +196,10 @@ def main():
         lr=LEARNING_RATES[args.dataset],
         alpha=0.1 if args.dataset == "pubmed" else 0.2,
         kl_mode=args.kl_mode,
+        propagation_mode=args.propagation_mode,
+        branch_weights=branch_weights(args.dataset)
+        if args.correlation_mode == "branches"
+        else None,
         edge_drop=args.edge_drop,
         edge_mode=args.edge_mode,
         readout_k=args.readout_k,
@@ -183,9 +207,7 @@ def main():
     )
     torch.set_num_threads(1)
     graph = load_dataset(args.dataset, offline=True)
-    features = graph.features.toarray()
-    if args.dataset == "dblp":
-        features = PCA(50, svd_solver="full").fit_transform(features.astype("float64"))
+    features = features_for(graph)
     git = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=PROJECT, capture_output=True, text=True
     )
@@ -237,6 +259,8 @@ def main():
                 device=args.device,
                 epoch=cfg.epochs,
                 kl_mode=cfg.kl_mode,
+                propagation_mode=cfg.propagation_mode,
+                correlation_mode=args.correlation_mode,
                 feature_weighting=cfg.feature_weighting,
                 edge_mode=cfg.edge_mode,
                 edge_drop=cfg.edge_drop,

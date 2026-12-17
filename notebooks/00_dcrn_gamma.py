@@ -42,6 +42,16 @@ def _(mo):
     one fresh 30/100 joint checkpoint shared across weights. CUDA results
     form a separate experiment from the saved CPU pilot.
 
+    To check whether layer-wise propagation adds value, set **Propagation**
+    to **layers**. Use **fused** correlations to compare C with B or
+    **branches** to compare E with F. At γ = 0 the recorded divergence has
+    zero weight. Its placement cannot affect the optimizer update.
+
+    **Reading the results.** In the E/F tables, γ = 1,000 is E and γ = 0
+    is F. The layer-wise tables show the effect of enabling propagation
+    (E − F) in percentage points. Read `change_vs_0_pp` in the γ = 1,000
+    row. The original fused study keeps γ = 1,000 as its reference.
+
     Evaluate clean embeddings after 400 updates. Keep the paper setting at
     γ = 1,000 even when another setting scores higher. All runs log to W&B
     offline. Smoke runs only check the pipeline.
@@ -65,17 +75,43 @@ def _(mo, torch):
         value="controls only",
         label="Extra γ for validation and transfer",
     )
+    correlation = mo.ui.dropdown(
+        ["fused", "branches"], value="fused", label="Correlations"
+    )
+    propagation = mo.ui.dropdown(
+        ["fused", "layers"], value="fused", label="Propagation"
+    )
     start = mo.ui.run_button(label="Run selected study")
-    mo.vstack([mode, device, candidate, start])
-    return candidate, device, mode, start
+    mo.vstack([mode, device, mo.hstack([correlation, propagation]), candidate, start])
+    return candidate, correlation, device, mode, propagation, start
 
 
 @app.cell
-def _(GAMMAS, PROBES, candidate, device, mo, mode, root, start, subprocess, sys, table):
+def _(
+    GAMMAS,
+    PROBES,
+    candidate,
+    correlation,
+    device,
+    mo,
+    mode,
+    propagation,
+    root,
+    start,
+    subprocess,
+    sys,
+    table,
+):
     _study = mode.value
     _saved = root / "results" / "summaries"
     if _study == "saved":
         _saved_tables = {
+            "DBLP loss placement on seed 3": "dblp_placement",
+            "E and F on DBLP excluding seed 3": "dblp_gamma_branches_layers_validation_excluding_pilot",
+            "E and F on all ten DBLP seeds": "dblp_gamma_branches_layers_validation_summary",
+            "DBLP paired changes from F to E": "dblp_gamma_branches_layers_validation_paired",
+            "E and F on ten ACM seeds": "acm_gamma_branches_layers_transfer_summary",
+            "ACM paired changes from F to E": "acm_gamma_branches_layers_transfer_paired",
             "DBLP validation excluding seed 3": "dblp_gamma_validation_excluding_pilot",
             "DBLP validation on all ten seeds": "dblp_gamma_validation_summary",
             "ACM transfer on seeds 0–2": "acm_gamma_transfer_pilot_summary",
@@ -91,6 +127,12 @@ def _(GAMMAS, PROBES, candidate, device, mo, mode, root, start, subprocess, sys,
         mo.stop(
             not start.value, mo.md("Select a device and start the study when ready.")
         )
+        _placement = [
+            "--correlation-mode",
+            correlation.value,
+            "--propagation-mode",
+            propagation.value,
+        ]
         _dataset = "acm" if _study == "transfer" else "dblp"
         _extra = (
             []
@@ -110,6 +152,7 @@ def _(GAMMAS, PROBES, candidate, device, mo, mode, root, start, subprocess, sys,
             / "gamma_notebook"
             / device.value
             / _study
+            / f"{correlation.value}-{propagation.value}"
             / "-".join(_gammas)
         )
         _python = [sys.executable, "-u", "-m"]
@@ -134,6 +177,7 @@ def _(GAMMAS, PROBES, candidate, device, mo, mode, root, start, subprocess, sys,
                 [
                     *_python,
                     "scripts.run_dcrn",
+                    *_placement,
                     "--dataset",
                     _dataset,
                     "--device",
@@ -158,6 +202,7 @@ def _(GAMMAS, PROBES, candidate, device, mo, mode, root, start, subprocess, sys,
                 [
                     *_python,
                     "scripts.analyze_dcrn_gamma",
+                    *_placement,
                     "--study",
                     _study,
                     "--runs",

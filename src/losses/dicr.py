@@ -6,6 +6,7 @@ import torch
 from torch import Tensor
 from torch.nn import functional as F
 
+from ..models.igae import IGAETrace, LayerOutputs
 from ..models.layers import propagate
 
 
@@ -59,10 +60,34 @@ def feature_correlation(
 
 def propagation_loss(z: Tensor, row_adj: Tensor) -> Tensor:
     """Mean Jensen-Shannon divergence of row distributions for Z and ÃZ."""
+    # Preserve the original autograd accumulation order for checkpoint replays.
     log_p = F.log_softmax(z, dim=1)
     log_q = F.log_softmax(propagate(row_adj, z), dim=1)
+    return _jsd_from_logs(log_p, log_q)
+
+
+def _jsd_from_logs(log_p: Tensor, log_q: Tensor) -> Tensor:
     log_mid = torch.logaddexp(log_p, log_q) - math.log(2)
     return 0.5 * (
         F.kl_div(log_mid, log_p, log_target=True, reduction="batchmean")
         + F.kl_div(log_mid, log_q, log_target=True, reduction="batchmean")
     )
+
+
+def _stack_loss(stacks: list[LayerOutputs]) -> Tensor:
+    """Average aligned logits across views before taking each divergence."""
+    graphs, activations = zip(*stacks, strict=True)
+    losses = []
+    for depth in zip(*activations, strict=True):
+        propagated = [propagate(a, h) for a, h in zip(graphs, depth, strict=True)]
+        logits = torch.stack(depth).mean(0)
+        neighbors = torch.stack(propagated).mean(0)
+        losses.append(_jsd_from_logs(logits.log_softmax(1), neighbors.log_softmax(1)))
+    return torch.stack(losses).sum()
+
+
+def layer_propagation_loss(trace: IGAETrace) -> Tensor:
+    """Sum symmetric JSD over IGAE encoder and decoder depths, once per depth."""
+    if len(trace.encoders) not in (1, 2) or len(trace.decoders) != 1:
+        raise ValueError("Expected one or two encoders and one consensus decoder")
+    return _stack_loss(trace.encoders) + _stack_loss(trace.decoders)

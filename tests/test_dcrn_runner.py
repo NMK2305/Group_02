@@ -83,6 +83,10 @@ class RunnerTest(unittest.TestCase):
                 "--gamma",
                 "0",
                 "10",
+                "--correlation-mode",
+                "branches",
+                "--propagation-mode",
+                "layers",
                 "--gradient-epochs",
                 "1",
                 "--output",
@@ -105,6 +109,11 @@ class RunnerTest(unittest.TestCase):
                     (folder / f"gamma-{gamma}" / "Baseline-P-D.json").read_text()
                 )
                 self.assertEqual(trial["config"]["gamma"], gamma)
+                self.assertEqual(
+                    trial["config"]["branch_weights"], [0.01, 10, 0.5, 0.5]
+                )
+                self.assertEqual(trial["config"]["propagation_mode"], "layers")
+                self.assertEqual(trial["correlation_mode"], "branches")
                 (snapshot,) = trial["gradients"]
                 self.assertEqual(snapshot["epoch"], 1)
                 snapshots.append(snapshot)

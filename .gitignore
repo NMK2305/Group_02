@@ -34,9 +34,7 @@ runs/
 *.pth
 *.safetensors
 
-# LaTeX build files (keep the final Report.pdf at the repository root)
-/report/build/
-/report/*.pdf
+# LaTeX build files
 *.aux
 *.bbl
 *.blg

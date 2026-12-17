@@ -1,5 +1,6 @@
 """Equation-level checks and paired training tests for the DCRN integration."""
 
+import math
 import unittest
 from copy import deepcopy
 from dataclasses import replace
@@ -15,10 +16,12 @@ from src.dcrn_gradients import gradient_snapshot
 from src.losses.dicr import (
     correlation_loss,
     feature_correlation,
+    layer_propagation_loss,
     propagation_loss,
     readout,
 )
 from src.models import DCRN, DFCN
+from src.models.igae import IGAETrace
 from src.train import TrainConfig, adjacency_tensor, fine_tune, graph_tensors, pretrain
 from src.train_dcrn import VARIANTS, DCRNConfig, train_dcrn
 
@@ -168,6 +171,115 @@ class IntegrationTests(unittest.TestCase):
         )
         torch.testing.assert_close(out.first, first.z)
         torch.testing.assert_close(out.second, second.z)
+
+    def test_six_layer_loss_and_gradients_match_explicit_symmetric_jsd(self):
+        # Two distinct operators distinguish averaging propagated states from
+        # propagating the mean state over one of the two graphs.
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(5)
+            net = DFCN(
+                5,
+                3,
+                latent_dim=4,
+                ae_hidden=(6,),
+                graph_hidden=(6, 7),
+                graph_activation="tanh_before",
+            ).double()
+        x, adj = self.features.double(), self.sym.double()
+        ppr = ppr_diffusion(adj, 0.2)
+        trace = IGAETrace()
+        out = DCRN(net)(x, adj, 2 * x, ppr, adj, trace=trace)
+        self.assertEqual(
+            [len(h) for _, h in trace.encoders + trace.decoders], [3, 3, 3]
+        )
+        self.assertIs(trace.encoders[0][1][-1], out.views[0].z_igae)
+        self.assertIs(trace.decoders[0][1][-1], out.consensus.z_hat)
+
+        def divergence(a, b):
+            p, q = a.softmax(1), b.softmax(1)
+            mid = (p + q) / 2
+            return (p * (p / mid).log() + q * (q / mid).log()).sum(1).mean() / 2
+
+        u, v = x, 2 * x
+        expected = 0
+        for layer in net.igae.encoder.layers:
+            u, v = layer(u, adj), layer(v, ppr)
+            expected += divergence((u + v) / 2, (adj.to_dense() @ u + ppr @ v) / 2)
+        h = out.consensus.z
+        for layer in net.igae.decoder.layers:
+            h = layer(h, adj)
+            expected += divergence(h, adj.to_dense() @ h)
+        actual = layer_propagation_loss(trace)
+        torch.testing.assert_close(actual, expected)
+        params = tuple(net.igae.parameters())
+        gradients = torch.autograd.grad(actual, params, retain_graph=True)
+        self.assertTrue(all(g.norm() > 0 for g in gradients))
+        torch.testing.assert_close(gradients, torch.autograd.grad(expected, params))
+
+    def test_fused_updates_replay_original_autograd_order(self):
+        # Reordering the two paths through z can round their accumulated
+        # float32 gradients differently when reconstruction and KL also use z.
+        def reference(z, adj):
+            p = F.log_softmax(z, dim=1)
+            q = F.log_softmax(torch.sparse.mm(adj, z), dim=1)
+            mid = torch.logaddexp(p, q) - math.log(2)
+            return 0.5 * sum(
+                F.kl_div(mid, log_prob, reduction="batchmean", log_target=True)
+                for log_prob in (p, q)
+            )
+
+        def fit():
+            return train_dcrn(
+                deepcopy(self.net), self.x, self.adj, seed=3, config=self.cfg
+            )
+
+        with patch("src.train_dcrn.propagation_loss", reference):
+            old = fit()
+        run = fit()
+        self.assertEqual(run.loss_history, old.loss_history)
+        for a, b in zip(run.model.parameters(), old.model.parameters(), strict=True):
+            torch.testing.assert_close(a, b, rtol=0, atol=0)
+
+    def test_layer_placement_is_inert_at_zero_weight(self):
+        for name in ("Baseline-P", "Baseline-P-D"):
+            cfg = replace(self.cfg, variant=name, gamma=0)
+            a, b = [
+                train_dcrn(
+                    deepcopy(self.net),
+                    self.x,
+                    self.adj,
+                    seed=3,
+                    config=replace(cfg, propagation_mode=mode),
+                )
+                for mode in ("fused", "layers")
+            ]
+            self.assertNotEqual(
+                a.loss_history["propagation"], b.loss_history["propagation"]
+            )
+            self.assertEqual(a.loss_history["total"], b.loss_history["total"])
+            np.testing.assert_array_equal(a.embedding, b.embedding)
+
+    def test_branch_correlation_uses_independent_weights_and_shared_readout(self):
+        cfg = replace(self.cfg, epochs=1, branch_weights=(0.01, 10, 0.5, 0.5))
+        order = torch.randperm(len(self.x), generator=torch.Generator().manual_seed(3))
+        noise = torch.Generator().manual_seed(3)
+        first = corrupt_features(self.features, cfg.noise_std, noise)
+        second = corrupt_features(self.features, cfg.noise_std, noise)
+        initial = self.net.encode(self.features, self.sym).z.detach().numpy()
+        masked = adjacency_tensor(mask_edges(self.adj, initial, cfg.edge_drop))
+        a, b = DCRN(self.net).encode_views(
+            first, masked, second, ppr_diffusion(self.sym, cfg.alpha)
+        )
+        sample = 0.01 * correlation_loss(a.z_ae, b.z_ae) + 10 * correlation_loss(
+            a.z_igae, b.z_igae
+        )
+        feature = (
+            feature_correlation(a.z_ae, b.z_ae, order, 3)
+            + feature_correlation(a.z_igae, b.z_igae, order, 3)
+        ) / 2
+        fit = train_dcrn(deepcopy(self.net), self.x, self.adj, seed=3, config=cfg)
+        self.assertEqual(sample.item(), fit.loss_history["sample"][0])
+        self.assertEqual(feature.item(), fit.loss_history["feature"][0])
 
     def test_baseline_replays_existing_dfcn_for_both_kl_modes(self):
         for mode in ("mixture", "branches"):
@@ -333,6 +445,9 @@ class IntegrationTests(unittest.TestCase):
     def test_invalid_settings(self):
         for options in (
             dict(epochs=0),
+            dict(propagation_mode="bad"),
+            dict(branch_weights=(1, 2, 3)),
+            dict(branch_weights=(1, 2, -1, 4)),
             dict(alpha=0),
             dict(readout_k=0),
             dict(gamma=float("nan")),

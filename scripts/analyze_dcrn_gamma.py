@@ -7,7 +7,7 @@ from math import isclose, isfinite
 from pathlib import Path
 from statistics import mean, pstdev
 
-from scripts.run_dcrn import LEARNING_RATES
+from scripts.run_dcrn import LEARNING_RATES, branch_weights
 from src.data import DATASETS
 from src.data.download import atomic_output
 from src.evaluate import aggregate_results
@@ -65,7 +65,16 @@ def check_history(record, config, probes):
             raise ValueError("Inconsistent combined gradient")
 
 
-def validate(records, dataset, seeds, gammas, probes=()):
+def validate(
+    records,
+    dataset,
+    seeds,
+    gammas,
+    probes=(),
+    *,
+    correlation_mode="fused",
+    propagation_mode="fused",
+):
     """Require one matched, complete grid of full DCRN runs per dataset."""
     spec = DATASETS[dataset]
     base, options = revised_dblp(spec.nodes)
@@ -83,14 +92,25 @@ def validate(records, dataset, seeds, gammas, probes=()):
         seed, gamma = key = (r["seed"], r["gamma"])
         if key not in expected or key in runs:
             raise ValueError(f"Repeated or unexpected seed and gamma {key}")
-        cfg = DCRNConfig(gamma=gamma, lr=LEARNING_RATES[dataset])
+        cfg = DCRNConfig(
+            gamma=gamma,
+            lr=LEARNING_RATES[dataset],
+            propagation_mode=propagation_mode,
+            branch_weights=branch_weights(dataset)
+            if correlation_mode == "branches"
+            else None,
+        )
+        # The original gamma study predates the placement options.
+        saved = {"propagation_mode": "fused", "branch_weights": None, **r["config"]}
         if (
             r["dataset"] != dataset
             or r["dataset_sha256"] != spec.sha256
             or r["smoke"]
             or r["epoch"] != cfg.epochs
             or r["variant"] != cfg.variant
-            or r["config"] != asdict(cfg)
+            or saved != json.loads(json.dumps(asdict(cfg)))
+            or r.get("correlation_mode", "fused") != correlation_mode
+            or r.get("propagation_mode", "fused") != propagation_mode
             or r["pretraining"] != pretrain
             or r["preprocessing"] != ("pca50-full" if dataset == "dblp" else "raw")
             or r["fusion"] != "node"
@@ -131,13 +151,13 @@ def validate(records, dataset, seeds, gammas, probes=()):
     return runs
 
 
-def summarize(runs, seeds, gammas):
-    """Report scores and within-seed changes from the paper weight in points."""
+def summarize(runs, seeds, gammas, *, reference=1000):
+    """Report scores and paired changes from the reference weight in points."""
     for gamma in gammas:
         for metric in METRICS:
             scores = [100 * runs[s, gamma]["scores"][metric] for s in seeds]
             deltas = [
-                v - 100 * runs[s, 1000]["scores"][metric]
+                v - 100 * runs[s, reference]["scores"][metric]
                 for s, v in zip(seeds, scores, strict=True)
             ]
             yield dict(
@@ -146,11 +166,26 @@ def summarize(runs, seeds, gammas):
                 n=len(seeds),
                 mean_pct=mean(scores),
                 std_pct=pstdev(scores),
-                change_vs_1000_pp=mean(deltas),
+                **{f"change_vs_{reference}_pp": mean(deltas)},
                 change_std_pp=pstdev(deltas),
                 wins=sum(d > 0 for d in deltas),
                 ties=sum(d == 0 for d in deltas),
             )
+
+
+def paired_effects(runs, seeds):
+    """Change from disabling propagation to enabling it at 1,000 for each seed."""
+    for seed in seeds:
+        off, on = (runs[seed, gamma]["scores"] for gamma in (0, 1000))
+        yield dict(
+            seed=seed,
+            acc_off_pct=100 * off["acc"],
+            acc_on_pct=100 * on["acc"],
+            **{
+                f"{metric}_on_minus_off_pp": 100 * (on[metric] - off[metric])
+                for metric in METRICS
+            },
+        )
 
 
 def main():
@@ -168,6 +203,12 @@ def main():
         choices=GAMMAS[1:-1],
         help="Optional third weight for validation and transfer",
     )
+    parser.add_argument(
+        "--propagation-mode", choices=("fused", "layers"), default="fused"
+    )
+    parser.add_argument(
+        "--correlation-mode", choices=("fused", "branches"), default="fused"
+    )
     args = parser.parse_args()
     pilot = args.study == "pilot"
     if pilot and args.candidate is not None:
@@ -182,7 +223,15 @@ def main():
         for folder in args.runs
         for path in folder.rglob("Baseline-P-D.json")
     )
-    runs = validate(records, dataset, seeds, gammas, PROBES if pilot else ())
+    runs = validate(
+        records,
+        dataset,
+        seeds,
+        gammas,
+        PROBES if pilot else (),
+        correlation_mode=args.correlation_mode,
+        propagation_mode=args.propagation_mode,
+    )
     endpoints, gradients = [], []
     for (seed, gamma), r in sorted(runs.items()):
         endpoints.append(
@@ -201,16 +250,25 @@ def main():
         )
         gradients.extend(dict(seed=seed, gamma=gamma, **g) for g in r["gradients"])
     name = f"dcrn_{dataset}_gamma"
+    if (args.correlation_mode, args.propagation_mode) != ("fused", "fused"):
+        name += f"_{args.correlation_mode}_{args.propagation_mode}"
     if not pilot:
         name += f"_{args.study}"
     tables = {"": endpoints}
     if pilot:
         tables["_gradients"] = gradients
     else:
-        tables["_summary"] = list(summarize(runs, seeds, gammas))
+        # With layer-wise propagation the question is how much enabling
+        # the penalty adds. Keep the paper reference for the fused study.
+        reference = 0 if args.propagation_mode == "layers" else 1000
+        tables["_summary"] = list(summarize(runs, seeds, gammas, reference=reference))
+        if args.propagation_mode == "layers":
+            tables["_paired"] = list(paired_effects(runs, seeds))
         if dataset == "dblp":
             tables["_excluding_pilot"] = list(
-                summarize(runs, [s for s in seeds if s != PILOT], gammas)
+                summarize(
+                    runs, [s for s in seeds if s != PILOT], gammas, reference=reference
+                )
             )
     for suffix, rows in tables.items():
         path = args.output / f"{name}{suffix}.csv"

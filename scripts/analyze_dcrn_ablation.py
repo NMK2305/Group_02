@@ -13,7 +13,7 @@ from src.data.download import atomic_output
 from src.evaluate import aggregate_results
 from src.metrics import METRICS
 from src.stopping import csv_text
-from src.train_dcrn import DCRNConfig, SINGLE_VIEW, VARIANTS
+from src.train_dcrn import SINGLE_VIEW, VARIANTS, DCRNConfig
 
 TERMS = ("sample", "feature", "propagation")
 TWO_VIEW = {
@@ -46,7 +46,8 @@ def validate(records, seed):
             raise ValueError(f"Unknown or repeated variant: {name}")
         cfg = DCRNConfig(variant=name)
         if (
-            r["config"] != asdict(cfg)
+            {"propagation_mode": "fused", "branch_weights": None, **r["config"]}
+            != asdict(cfg)
             or r["epoch"] != cfg.epochs
             or r["seed"] != seed
             or r["smoke"]

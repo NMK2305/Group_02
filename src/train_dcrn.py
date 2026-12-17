@@ -15,8 +15,14 @@ from .losses import (
     target_distribution,
     triplet_kl,
 )
-from .losses.dicr import correlation_loss, feature_correlation, propagation_loss
+from .losses.dicr import (
+    correlation_loss,
+    feature_correlation,
+    layer_propagation_loss,
+    propagation_loss,
+)
 from .models import DCRN, DFCN
+from .models.igae import IGAETrace
 from .train import TrainingResult, _step, adjacency_tensor, graph_tensors
 
 # Table 4 and Figure 5. D denotes both correlation terms.
@@ -53,6 +59,9 @@ class DCRNConfig:
     edge_mode: str = "similarity"
     readout_k: int | None = None
     feature_weighting: str = "expanded"
+    propagation_mode: str = "fused"
+    # Optional branch coefficients for sample AE/IGAE and feature AE/IGAE.
+    branch_weights: tuple[float, float, float, float] | None = None
 
     def __post_init__(self):
         if self.variant not in VARIANTS:
@@ -69,6 +78,13 @@ class DCRNConfig:
             raise ValueError("Unknown KL mode")
         if self.feature_weighting not in ("expanded", "balanced"):
             raise ValueError("Unknown feature weighting")
+        if self.propagation_mode not in ("fused", "layers"):
+            raise ValueError("Unknown propagation mode")
+        if self.branch_weights is not None and (
+            len(self.branch_weights) != 4
+            or any(w < 0 or not isfinite(w) for w in self.branch_weights)
+        ):
+            raise ValueError("Expected four finite nonnegative branch weights")
         weights = (self.gamma, self.kl_weight, self.adjacency_weight, self.noise_std)
         if any(v < 0 or not isfinite(v) for v in weights):
             raise ValueError("Loss weights and noise must be finite and nonnegative")
@@ -112,7 +128,8 @@ def train_dcrn(
         order = torch.randperm(
             len(x), generator=torch.Generator().manual_seed(seed)
         ).to(device)
-    if "propagation" in active:
+    trace_layers = "propagation" in active and config.propagation_mode == "layers"
+    if "propagation" in active and not trace_layers:
         row_adj = adjacency_tensor(adjacency, normalization="row", device=device)
 
     model.train()
@@ -120,6 +137,7 @@ def train_dcrn(
     history = {k: [] for k in ("total", "reconstruction", "kl", *active)}
     for epoch in range(1, config.epochs + 1):
         terms = {}
+        trace = IGAETrace() if trace_layers else None
         if two_views:
             out = model(
                 corrupt_features(x, config.noise_std, noise),
@@ -127,22 +145,35 @@ def train_dcrn(
                 corrupt_features(x, config.noise_std, noise),
                 diffused,
                 original,
+                trace=trace,
             )
             combined = out.consensus
+            a, b = out.views
+            if config.branch_weights is None:
+                pairs = [(a.z, b.z, 1.0, 1.0)]
+            else:
+                sa, sg, fa, fg = config.branch_weights
+                pairs = [(a.z_ae, b.z_ae, sa, fa), (a.z_igae, b.z_igae, sg, fg)]
             if "sample" in active:
-                terms["sample"] = correlation_loss(out.first, out.second)
+                terms["sample"] = sum(
+                    w * correlation_loss(u, v) for u, v, w, _ in pairs
+                )
             if "feature" in active:
-                terms["feature"] = feature_correlation(
-                    out.first,
-                    out.second,
-                    order,
-                    groups,
-                    weighting=config.feature_weighting,
+                terms["feature"] = sum(
+                    w
+                    * feature_correlation(
+                        u, v, order, groups, weighting=config.feature_weighting
+                    )
+                    for u, v, _, w in pairs
                 )
         else:
-            combined = backbone(x, original)
+            combined = backbone(x, original, trace=trace)
         if "propagation" in active:
-            terms["propagation"] = propagation_loss(combined.z, row_adj)
+            terms["propagation"] = (
+                layer_propagation_loss(trace)
+                if trace is not None
+                else propagation_loss(combined.z, row_adj)
+            )
         terms["reconstruction"] = reconstruction_loss(
             combined, x, original, mean=True, adjacency_weight=config.adjacency_weight
         )

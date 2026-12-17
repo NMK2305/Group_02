@@ -82,7 +82,9 @@ repeats the comparison on nine additional seeds.
   with self-loops. Apply softmax over each node's coordinates before
   computing Jensen-Shannon divergence. The trainer applies correlation
   losses to the fused views and propagation to their mean. It does not
-  use the release's dataset-specific branch weights.
+  use the release's dataset-specific branch weights by default.
+  The [placement study](dcrn-placement.md) tests the independent switches
+  `--propagation-mode layers` and `--correlation-mode branches`.
 - **Backbone.** The runner uses the [revised architecture](revised-dblp.md)
   with node-specific fusion by default. Choose `--fusion scalar` for the
   shared-weight control. DBLP uses centered PCA-50 with full SVD. Other

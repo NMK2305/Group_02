@@ -1,8 +1,21 @@
 """Improved graph autoencoder for DFCN."""
 
+from dataclasses import dataclass, field
+
 from torch import Tensor, nn
 
 from .layers import GraphConvolution
+
+# A stack records its own graph and post-convolution activations in depth order.
+LayerOutputs = tuple[Tensor, list[Tensor]]
+
+
+@dataclass
+class IGAETrace:
+    """Optional activations from one forward pass, with one stack per view."""
+
+    encoders: list[LayerOutputs] = field(default_factory=list)
+    decoders: list[LayerOutputs] = field(default_factory=list)
 
 
 class _GraphStack(nn.Module):
@@ -29,10 +42,17 @@ class _GraphStack(nn.Module):
             for i, (left, right) in enumerate(zip(widths, widths[1:]))
         )
 
-    def forward(self, x: Tensor, adj: Tensor) -> Tensor:
+    def forward(
+        self, x: Tensor, adj: Tensor, *, record: list[LayerOutputs] | None = None
+    ) -> Tensor:
         """Transform x with the selected activation between graph layers."""
+        if record is not None:
+            outputs = []
+            record.append((adj, outputs))
         for i, layer in enumerate(self.layers):
             x = layer(self.activation(x) if i else x, adj)
+            if record is not None:
+                outputs.append(x)
         return x
 
 

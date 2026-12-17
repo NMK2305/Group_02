@@ -7,7 +7,7 @@ from torch import Tensor, nn
 
 from .autoencoder import Autoencoder
 from .fusion import Fusion
-from .igae import IGAE, reconstruct_adjacency
+from .igae import IGAE, IGAETrace, reconstruct_adjacency
 
 
 @dataclass(frozen=True)
@@ -91,6 +91,7 @@ class DFCN(nn.Module):
         x: Tensor,
         adj: Tensor,
         *,
+        trace: IGAETrace | None = None,
         fusion_stage: str = "full",
         node_ids: Tensor | slice = slice(None),
     ) -> Embeddings:
@@ -100,11 +101,13 @@ class DFCN(nn.Module):
         or after propagation ("local"). Both skip the global attention step.
         """
         z_ae = self.ae.encoder(x)
-        z_igae = self.igae.encoder(x, adj)
+        z_igae = self.igae.encoder(x, adj, record=trace.encoders if trace else None)
         z = self.fusion(z_ae, z_igae, adj, stage=fusion_stage, node_ids=node_ids)
         return Embeddings(z_ae, z_igae, z)
 
-    def decode(self, embeddings: Embeddings, adj: Tensor) -> BackboneOutput:
+    def decode(
+        self, embeddings: Embeddings, adj: Tensor, *, trace: IGAETrace | None = None
+    ) -> BackboneOutput:
         """Use the consensus embedding as the input to both decoders."""
         z = embeddings.z
         return BackboneOutput(
@@ -112,13 +115,20 @@ class DFCN(nn.Module):
             embeddings.z_igae,
             z,
             self.ae.decoder(z),
-            self.igae.decoder(z, adj),
+            self.igae.decoder(z, adj, record=trace.decoders if trace else None),
             self.sigmoid_adjacency,
             self.fusion.block_size,
         )
 
     def forward(
-        self, x: Tensor, adj: Tensor, *, node_ids: Tensor | slice = slice(None)
+        self,
+        x: Tensor,
+        adj: Tensor,
+        *,
+        node_ids: Tensor | slice = slice(None),
+        trace: IGAETrace | None = None,
     ) -> BackboneOutput:
         """Return all node representations and reconstructions for a single graph."""
-        return self.decode(self.encode(x, adj, node_ids=node_ids), adj)
+        return self.decode(
+            self.encode(x, adj, node_ids=node_ids, trace=trace), adj, trace=trace
+        )

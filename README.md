@@ -10,8 +10,8 @@ supports pretraining, checkpoint reuse and single-view fine-tuning.
 The [experiment review](docs/backbone-results.md) covers DBLP, ACM, CITE
 and AMAP, including a readout for pretrained checkpoints. The
 [two-view DCRN trainer](docs/dcrn.md) supports a shared DFCN initialization
-and the Table 4 and Figure 5 ablations. The six-dataset comparison, public
-runs and final report are pending.
+and the Table 4 and Figure 5 ablations. The six-dataset comparison and public
+runs are pending.
 
 ## Paper and scope
 
@@ -24,8 +24,8 @@ We will distinguish baseline runs we perform from results quoted from the paper.
 Independently rerunning all 13 baselines is a stretch goal.
 The implementation follows the paper and the
 [DFCN backbone description](https://arxiv.org/abs/2012.09600).
-The [authors' implementation](https://github.com/yueliu1999/DCRN) is reserved
-for an independent comparison of results.
+The [authors' implementation](https://github.com/yueliu1999/DCRN) informed
+supplementary placement comparisons. These are excluded from the primary experiment.
 
 ## Setup
 
@@ -157,6 +157,9 @@ The [DBLP ablation study](docs/dcrn-ablation.md) compares all eight
 combinations of the correlation and propagation losses on the same views.
 The [propagation study](docs/dcrn-gamma.md) compares six γ values and
 measures how each loss affects the training gradient.
+The [placement study](docs/dcrn-placement.md) compares ten matched seeds
+on DBLP and ACM. With branch-specific correlations, enabling layer-wise
+propagation changed mean accuracy by less than 0.03 points on either graph.
 
 ## Train the DFCN backbone
 
@@ -372,7 +375,6 @@ Local downloads, processed caches and model weights under `data/` and
 | `tests/` | Checks for preprocessing, metrics, losses, and models |
 | `notebooks/` | One marimo notebook per experiment |
 | `results/` | Tables, figures, and run summaries |
-| `report/` | IEEE conference report sources, with the final `Report.pdf` at the repository root |
 
 ## Team
 
