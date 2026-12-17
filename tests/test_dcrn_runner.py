@@ -20,9 +20,9 @@ from src.diagnostics import _digest
 
 
 class RunnerTest(unittest.TestCase):
-    def test_shared_checkpoint_and_recorded_endpoint(self):
+    def setUp(self):
         spec = replace(DATASETS["acm"], nodes=12, features=5, classes=3, edges=11)
-        graph = GraphDataset(
+        self.graph = GraphDataset(
             spec,
             sparse.csr_matrix(
                 np.random.default_rng(17).normal(size=(12, 5)), dtype=np.float32
@@ -33,6 +33,8 @@ class RunnerTest(unittest.TestCase):
             np.arange(12) % 3,
         )
         self.addCleanup(torch.set_num_threads, torch.get_num_threads())
+
+    def test_shared_checkpoint_and_recorded_endpoint(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             args = [
@@ -50,7 +52,7 @@ class RunnerTest(unittest.TestCase):
             ]
             with (
                 patch("sys.argv", args),
-                patch.object(run_dcrn, "load_dataset", return_value=graph),
+                patch.object(run_dcrn, "load_dataset", return_value=self.graph),
                 redirect_stdout(StringIO()),
             ):
                 run_dcrn.main()
@@ -69,3 +71,66 @@ class RunnerTest(unittest.TestCase):
                 self.assertTrue(trial["smoke"])
                 for metric, score in trial["scores"].items():
                     self.assertEqual(float(row[metric]), score)
+
+    def test_paired_gamma_sweep_and_gradient_epochs(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args = [
+                "run_dcrn",
+                "--dataset",
+                "acm",
+                "--smoke",
+                "--gamma",
+                "0",
+                "10",
+                "--gradient-epochs",
+                "1",
+                "--output",
+                tmp,
+            ]
+            with (
+                patch("sys.argv", args),
+                patch.object(run_dcrn, "load_dataset", return_value=self.graph),
+                redirect_stdout(StringIO()),
+            ):
+                run_dcrn.main()
+            with (root / "scores.csv").open() as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual([float(row["gamma"]) for row in rows], [0, 10])
+            self.assertEqual(len({row["checkpoint_sha256"] for row in rows}), 1)
+            folder = root / "seed-0"
+            snapshots = []
+            for gamma in (0.0, 10.0):
+                trial = json.loads(
+                    (folder / f"gamma-{gamma}" / "Baseline-P-D.json").read_text()
+                )
+                self.assertEqual(trial["config"]["gamma"], gamma)
+                (snapshot,) = trial["gradients"]
+                self.assertEqual(snapshot["epoch"], 1)
+                snapshots.append(snapshot)
+            self.assertEqual(snapshots[0]["weighted_propagation"], 0)
+            self.assertEqual(
+                snapshots[0]["raw_propagation"], snapshots[1]["raw_propagation"]
+            )
+            self.assertAlmostEqual(
+                snapshots[1]["weighted_propagation"],
+                10 * snapshots[1]["raw_propagation"],
+            )
+
+    def test_reject_invalid_gamma_or_probe_schedule(self):
+        for options in (
+            ["--gamma", "1", "1"],
+            ["--gamma", "-1"],
+            ["--gamma", "nan"],
+            ["--gamma", "0", "1", "--variants", "Baseline-D"],
+            ["--gradient-epochs", "0"],
+            ["--smoke", "--gradient-epochs", "2"],
+        ):
+            with (
+                self.subTest(options=options),
+                TemporaryDirectory() as tmp,
+                patch("sys.argv", ["run_dcrn", "--output", tmp, *options]),
+                patch("sys.stderr", StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                run_dcrn.parse_args()

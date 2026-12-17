@@ -82,12 +82,14 @@ def train_dcrn(
     seed: int,
     config: DCRNConfig = DCRNConfig(),
     on_epoch: Callable[[int, dict[str, float]], None] | None = None,
+    on_terms: Callable[[int, dict[str, torch.Tensor]], None] | None = None,
 ) -> TrainingResult:
     """Fine-tune an initialized backbone in place without access to labels.
 
     Use the same features and raw graph as pretraining, in original node order.
     Centers come from clean joint pretraining. Return the updated backbone,
     clean final embedding and unweighted loss components plus weighted total.
+    The optional on_terms observer sees the live graph before each update.
     """
     device = backbone.centers.device
     x, original = graph_tensors(features, adjacency, device=device)
@@ -157,6 +159,8 @@ def train_dcrn(
             + terms.get("feature", 0)
             + config.gamma * terms.get("propagation", 0)
         )
+        if on_terms is not None:
+            on_terms(epoch, terms)
         total = _step(loss, optimizer)
         values = {
             "total": total,

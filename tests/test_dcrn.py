@@ -11,6 +11,7 @@ from scipy import sparse
 from torch.nn import functional as F
 
 from src.augmentations import corrupt_features, mask_edges, ppr_diffusion
+from src.dcrn_gradients import gradient_snapshot
 from src.losses.dicr import (
     correlation_loss,
     feature_correlation,
@@ -19,7 +20,7 @@ from src.losses.dicr import (
 )
 from src.models import DCRN, DFCN
 from src.train import TrainConfig, adjacency_tensor, fine_tune, graph_tensors, pretrain
-from src.train_dcrn import DCRNConfig, VARIANTS, train_dcrn
+from src.train_dcrn import VARIANTS, DCRNConfig, train_dcrn
 
 
 def chain(n):
@@ -197,6 +198,74 @@ class IntegrationTests(unittest.TestCase):
                 for term in active:
                     expected += history[term][i] * (123 if term == "propagation" else 1)
                 self.assertAlmostEqual(loss, expected, places=5)
+
+    def test_gradient_observer_preserves_updates_and_measures_joint_norm(self):
+        model = deepcopy(self.net)
+        epochs = []
+
+        def probe(epoch, terms):
+            epochs.append(epoch)
+            before = [
+                p.grad.clone() if p.grad is not None else None
+                for p in model.parameters()
+            ]
+            stats = gradient_snapshot(model, terms, self.cfg)
+            for p, old in zip(model.parameters(), before, strict=True):
+                torch.testing.assert_close(p.grad, old, atol=0, rtol=0)
+            for key in terms:
+                weight = {"kl": 10, "propagation": 1000}.get(key, 1)
+                self.assertAlmostEqual(
+                    stats["weighted_" + key], weight * stats["raw_" + key]
+                )
+            other = (
+                terms["reconstruction"]
+                + 10 * terms["kl"]
+                + terms["sample"]
+                + terms["feature"]
+            )
+            for name, loss in (
+                ("other_norm", other),
+                ("total_norm", other + 1000 * terms["propagation"]),
+            ):
+                grads = torch.autograd.grad(
+                    loss,
+                    tuple(model.parameters()),
+                    retain_graph=True,
+                    allow_unused=True,
+                )
+                norm = (
+                    torch.cat([g.flatten() for g in grads if g is not None])
+                    .double()
+                    .norm()
+                    .item()
+                )
+                self.assertAlmostEqual(stats[name], norm, delta=norm * 1e-5)
+
+        measured = train_dcrn(
+            model, self.x, self.adj, seed=3, config=self.cfg, on_terms=probe
+        )
+        plain = train_dcrn(
+            deepcopy(self.net), self.x, self.adj, seed=3, config=self.cfg
+        )
+        self.assertEqual(epochs, [1, 2])
+        self.assertEqual(measured.loss_history, plain.loss_history)
+        np.testing.assert_array_equal(measured.embedding, plain.embedding)
+        for a, b in zip(model.parameters(), plain.model.parameters(), strict=True):
+            torch.testing.assert_close(a, b, atol=0, rtol=0)
+
+    def test_gradient_orientation_and_zero_weight(self):
+        net = torch.nn.Linear(2, 1)
+        w = net.weight.flatten()
+        terms = {"sample": w[0], "feature": -w[0] + 2 * w[1], "propagation": -w[1]}
+        stats = gradient_snapshot(net, terms, replace(self.cfg, gamma=3))
+        self.assertEqual(stats["other_norm"], 2)
+        self.assertEqual(stats["total_norm"], 1)
+        self.assertEqual(stats["propagation_ratio"], 1.5)
+        self.assertEqual(stats["propagation_cosine"], -1)
+        zero = gradient_snapshot(net, terms, replace(self.cfg, gamma=0))
+        self.assertEqual(zero["raw_propagation"], 1)
+        self.assertEqual(zero["propagation_ratio"], 0)
+        self.assertIsNone(zero["propagation_cosine"])
 
     def test_two_view_controls_retain_the_same_views_and_noise(self):
         # With gamma zero the two propagation variants should take exactly

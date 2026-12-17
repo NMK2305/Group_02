@@ -155,6 +155,8 @@ Omit `--smoke` for the 30/100/400 schedule. The [DCRN guide](docs/dcrn.md)
 explains the paper equations, graph views, evaluation and experiment options.
 The [DBLP ablation study](docs/dcrn-ablation.md) compares all eight
 combinations of the correlation and propagation losses on the same views.
+The [propagation study](docs/dcrn-gamma.md) compares six γ values and
+measures how each loss affects the training gradient.
 
 ## Train the DFCN backbone
 

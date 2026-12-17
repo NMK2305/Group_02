@@ -53,9 +53,9 @@ gap on one seed.
 
 The pilot used seed 3 during backbone development. It cannot establish
 how the effects generalize, or whether a smaller positive γ would help.
-The next comparison should keep both correlation terms, pair γ = 0 with
-γ = 1,000 on the other nine seeds, and report any lower positive weights
-as separate experiments. The paper configuration remains available unchanged.
+The [follow-up study](dcrn-gamma.md) keeps both correlation terms,
+measures loss gradients and compares six propagation weights.
+The paper configuration remains available unchanged.
 
 ## Design
 

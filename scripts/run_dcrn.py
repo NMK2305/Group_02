@@ -3,8 +3,10 @@
 import argparse
 import hashlib
 import json
+import math
 import subprocess
 from dataclasses import asdict, replace
+from itertools import product
 from pathlib import Path
 
 import torch
@@ -13,6 +15,7 @@ from sklearn.decomposition import PCA
 from scripts import validate_dblp
 from src.data import DATASETS, load_dataset
 from src.data.download import PROJECT, atomic_output
+from src.dcrn_gradients import gradient_snapshot
 from src.diagnostics import _digest
 from src.evaluate import evaluate_embeddings
 from src.stopping import csv_text
@@ -58,18 +61,25 @@ def log_offline(record):
     """Record epoch losses, configuration and fixed endpoint scores locally."""
     import wandb
 
+    snapshots = {g["epoch"]: g for g in record["gradients"]}
     with wandb.init(
         project="dcrn-reproduction",
         group="dcrn-integration",
-        name=f"{record['dataset']}-{record['variant']}-{record['seed']}",
+        name=f"{record['dataset']}-{record['variant']}-{record['seed']}-gamma-{record['gamma']}",
         mode="offline",
         save_code=False,
-        config={k: v for k, v in record.items() if k not in ("losses", "scores")},
+        config={
+            k: v
+            for k, v in record.items()
+            if k not in ("losses", "scores", "gradients")
+        },
     ) as run:
         for i in range(record["config"]["epochs"]):
-            run.log(
-                {f"loss/{k}": v[i] for k, v in record["losses"].items()}, step=i + 1
-            )
+            metrics = {f"loss/{k}": v[i] for k, v in record["losses"].items()}
+            for k, value in snapshots.get(i + 1, {}).items():
+                if k != "epoch" and value is not None:
+                    metrics[f"gradient/{k}"] = value
+            run.log(metrics, step=i + 1)
         run.summary.update(record["scores"])
         return run.id
 
@@ -89,6 +99,20 @@ def parse_args():
         "--edge-mode", choices=("similarity", "random"), default="similarity"
     )
     p.add_argument("--edge-drop", type=float, default=0.1)
+    p.add_argument(
+        "--gamma",
+        type=float,
+        nargs="+",
+        default=[DCRNConfig().gamma],
+        help="Propagation weights sharing one checkpoint per seed",
+    )
+    p.add_argument(
+        "--gradient-epochs",
+        type=int,
+        nargs="+",
+        default=[],
+        help="Record pre-update gradient norms at these epochs",
+    )
     p.add_argument("--readout-k", type=int)
     p.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     p.add_argument(
@@ -104,6 +128,18 @@ def parse_args():
     schedule.add_argument("--smoke", action="store_true", help="One epoch per stage")
     schedule.add_argument("--epochs", type=int, default=400)
     args = p.parse_args()
+    if len(set(args.gamma)) != len(args.gamma) or any(
+        g < 0 or not math.isfinite(g) for g in args.gamma
+    ):
+        p.error("Provide distinct finite nonnegative gamma values")
+    if len(args.gamma) > 1 and any(
+        "propagation" not in VARIANTS[v] for v in args.variants
+    ):
+        p.error("Gamma sweeps require variants with propagation")
+    if any(
+        not 1 <= e <= (1 if args.smoke else args.epochs) for e in args.gradient_epochs
+    ):
+        p.error("Gradient epochs must be within the training schedule")
     if args.validated_dblp and (
         args.dataset != "dblp"
         or args.smoke
@@ -159,14 +195,22 @@ def main():
         path = prepare(graph, features, seed, args)
         saved = torch.load(path, map_location="cpu", weights_only=True)
         digest = _digest(path)
-        for variant in args.variants:
-            cfg = replace(config, variant=variant)
+        for variant, gamma in product(args.variants, args.gamma):
+            cfg = replace(config, variant=variant, gamma=gamma)
+            snapshots = []
+
+            def observe(epoch, terms):
+                if epoch in args.gradient_epochs:
+                    snapshots.append(
+                        dict(epoch=epoch, **gradient_snapshot(model, terms, cfg))
+                    )
+
             model = load_pretrained(path, device=args.device)
 
             def progress(epoch, losses):
                 if epoch == 1 or epoch % 25 == 0:
                     print(
-                        f"{variant} seed {seed} epoch {epoch} loss {losses['total']:.6f}",
+                        f"{variant} gamma {gamma} seed {seed} epoch {epoch} loss {losses['total']:.6f}",
                         flush=True,
                     )
 
@@ -177,6 +221,7 @@ def main():
                 seed=seed,
                 config=cfg,
                 on_epoch=progress,
+                on_terms=observe if args.gradient_epochs else None,
             )
             scores = evaluate_embeddings(
                 fit.embedding, graph.labels, graph.spec.classes, seed
@@ -186,6 +231,7 @@ def main():
                 dataset_sha256=graph.spec.sha256,
                 seed=seed,
                 variant=variant,
+                gamma=gamma,
                 fusion=args.fusion,
                 checkpoint_sha256=digest,
                 device=args.device,
@@ -208,8 +254,12 @@ def main():
                 torch_version=str(torch.__version__),
                 scores=scores,
                 losses=fit.loss_history,
+                gradients=snapshots,
             )
-            report = args.output / f"seed-{seed}" / f"{variant}.json"
+            folder = args.output / f"seed-{seed}"
+            if len(args.gamma) > 1:
+                folder /= f"gamma-{gamma}"
+            report = folder / f"{variant}.json"
             try:
                 if args.wandb_offline:
                     record["wandb_id"] = log_offline(record)

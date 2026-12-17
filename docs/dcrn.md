@@ -26,7 +26,8 @@ DCRN scored 4.09 percentage points lower on ACC for this seed. The
 [matched ablation study](dcrn-ablation.md) separates the change in views
 from the three additional losses. Removing propagation regularization
 while keeping both correlation losses raised ACC to 73.43%. Seed 3 also
-informed the backbone design. These results need replication on other seeds.
+informed the backbone design. The [propagation study](dcrn-gamma.md)
+repeats the comparison on nine additional seeds.
 
 ## From the original graph to cluster assignments
 
