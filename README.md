@@ -3,9 +3,15 @@
 This project investigates whether reducing correlations between nodes and
 between feature dimensions improves clustering on attributed graphs.
 
-**Formal experiments in progress.** The frozen independent target is DCRN-A.
-This branch (`feat/experiments`) focuses on the **main Table 3 reproduction** and
-the **Wiki new-dataset evaluation**. Start with the
+**Full Table 3 study.** This branch (`feat/full-baselines`) extends the
+[original 180 results](results/table3/original/Table-3.csv) to all 14 methods.
+Use the [full comparison guide](docs/table3.md) and the
+[additional-baseline Colab notebook](notebooks/10_full_baselines.ipynb).
+The [checkpoint diagnostics](results/table3/analysis/stages_vs_joint.csv)
+and [AMAP scale test](results/table3/analysis/scale_changes.csv) are separate
+from the primary scores.
+
+For the original **DCRN-A and DFCN comparison** and **Wiki evaluation**, use the
 [Kaggle notebook](notebooks/kaggle/01_main_experiments_kaggle.ipynb) or the
 Colab notebooks ([Table 3 main](notebooks/01_main_experiments.ipynb) and
 [Wiki transfer](notebooks/09_new_dataset.ipynb)), which support direct `git clone`
@@ -26,7 +32,7 @@ Yue Liu et al. [Deep Graph Clustering via Dual Correlation Reduction](paper/DCRN
 
 Our target is to reproduce the full DCRN evaluation across all six datasets.
 We will distinguish baseline runs we perform from results quoted from the paper.
-Independently rerunning all 13 baselines is a stretch goal.
+The full comparison targets ten seeds for each method and dataset.
 The implementation follows the paper and the
 [DFCN backbone description](https://arxiv.org/abs/2012.09600).
 The [authors' implementation](https://github.com/yueliu1999/DCRN) informed
