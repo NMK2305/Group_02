@@ -144,15 +144,40 @@ Wiki (2.405 nút, 4.973 đặc trưng, 11.596 cạnh, 17 lớp) không có trong
 
 
 def md(text):
+    """Return a markdown cell.
+
+    Args:
+        text: Cell source.
+
+    Returns:
+        Notebook cell dict.
+    """
     return {"cell_type": "markdown", "metadata": {}, "source": text.strip("\n").splitlines(keepends=True)}
 
 
 def code(text):
+    """Return an empty-output code cell.
+
+    Args:
+        text: Cell source.
+
+    Returns:
+        Notebook cell dict.
+    """
     return {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [],
             "source": text.strip("\n").splitlines(keepends=True)}
 
 
 def build(spec, key=""):
+    """Build one Kaggle notebook from its spec.
+
+    Args:
+        spec: Entry of NOTEBOOKS (study, datasets, title, notes).
+        key: W&B key written into the settings cell; empty by default.
+
+    Returns:
+        Notebook dict in nbformat 4.
+    """
     from scripts.formal import STUDIES
 
     allowed = STUDIES[spec["study"]][0]
@@ -188,6 +213,15 @@ def build(spec, key=""):
 
 
 def write(folder, key=""):
+    """Write every notebook of NOTEBOOKS into a folder.
+
+    Args:
+        folder: Destination folder.
+        key: W&B key for the settings cell; empty by default.
+
+    Returns:
+        None.
+    """
     folder.mkdir(parents=True, exist_ok=True)
     for name, spec in NOTEBOOKS.items():
         text = json.dumps(build(spec, key), ensure_ascii=False, indent=1) + "\n"
@@ -196,6 +230,11 @@ def write(folder, key=""):
 
 
 def main():
+    """Write the notebooks into notebooks/kaggle, or key-filled copies elsewhere.
+
+    Returns:
+        None.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--with-key-dir", type=Path, help="thêm một bản có điền WANDB_API_KEY (lấy từ biến môi trường)")
     args = parser.parse_args()

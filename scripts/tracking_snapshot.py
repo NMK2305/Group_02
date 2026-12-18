@@ -13,6 +13,14 @@ from src.diagnostics import _digest
 
 
 def table(path):
+    """Read a summary CSV as a W&B table, keeping text columns as text.
+
+    Args:
+        path: CSV file written by scripts.formal.
+
+    Returns:
+        wandb.Table with numeric columns converted to float.
+    """
     import wandb
 
     with path.open() as stream:
@@ -45,6 +53,17 @@ def table(path):
 
 
 def main(argv=None):
+    """Rebuild the summary tables and upload them to W&B as one run.
+
+    Args:
+        argv: Command-line arguments; None reads sys.argv.
+
+    Returns:
+        None.
+
+    Raises:
+        ValueError: If online upload is requested without WANDB_API_KEY.
+    """
     import wandb
 
     parser = argparse.ArgumentParser(description=__doc__)

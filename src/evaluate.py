@@ -18,6 +18,15 @@ def cluster_embeddings(
 
     Supply the cluster count from experiment metadata and an explicit seed.
     n_init controls independent initializations within this single run.
+
+    Args:
+        embeddings: Node embeddings or features, shape (N, d).
+        n_clusters: Number of clusters C.
+        seed: K-means random state.
+        n_init: Number of K-means initializations; the best inertia wins.
+
+    Returns:
+        Integer cluster IDs, shape (N,).
     """
     return KMeans(
         n_clusters=n_clusters, random_state=seed, n_init=n_init, algorithm="lloyd"
@@ -32,7 +41,18 @@ def evaluate_embeddings(
     *,
     n_init: int = 20,
 ) -> dict[str, float]:
-    """Cluster rows once, then use the evaluation labels to return four scores."""
+    """Cluster rows once, then use the evaluation labels to return four scores.
+
+    Args:
+        embeddings: Node embeddings, shape (N, d).
+        labels: True class labels, used only for scoring, shape (N,).
+        n_clusters: Number of clusters C.
+        seed: K-means random state.
+        n_init: Number of K-means initializations.
+
+    Returns:
+        Dict with "acc", "nmi", "ari" and "macro_f1" as fractions.
+    """
     predictions = cluster_embeddings(embeddings, n_clusters, seed, n_init=n_init)
     return evaluate_clustering(labels, predictions)
 
@@ -58,6 +78,17 @@ def aggregate_results(
     dataset_sha256, model, variant, source and config consistently when present.
     Keep seed-specific details such as run IDs outside the shared config.
     Pass expected_seeds to require an exact set, e.g. range(10) for final runs.
+
+    Args:
+        results: Run records, one per seed.
+        expected_seeds: Exact set of seeds required, or None.
+
+    Returns:
+        Dict from metric name to {"n", "mean", "std"}, with std using ddof=0.
+
+    Raises:
+        ValueError: For no runs, duplicate or missing seeds, mixed
+            configurations or invalid scores.
     """
     records = list(results)
     if not records:
@@ -95,7 +126,16 @@ def aggregate_results(
 
 
 def relative_error(reproduced: float, reference: float | None) -> float | None:
-    """Return absolute percentage error for same-unit values, or None for no denominator."""
+    """Return absolute percentage error for same-unit values, or None for no denominator.
+
+    Args:
+        reproduced: Reproduced value.
+        reference: Published value in the same unit, or None.
+
+    Returns:
+        100 * |reproduced - reference| / |reference|, or None if the
+        reference is missing or zero.
+    """
     if reference is None or reference == 0:
         return None
     return 100 * abs(reproduced - reference) / abs(reference)
@@ -108,6 +148,14 @@ def compare_with_paper(
 
     Return one row per metric. gap_pp is reproduced minus published in percentage
     points. Absent reference scores and undefined relative errors become None.
+
+    Args:
+        summary: Output of aggregate_results, with fractional means.
+        paper_percent: Published means in percent, keyed by metric name.
+
+    Returns:
+        Dict from metric name to {"paper_pct", "reproduced_pct", "gap_pp",
+        "relative_error_pct"}.
     """
     rows = {}
     for name in METRICS:

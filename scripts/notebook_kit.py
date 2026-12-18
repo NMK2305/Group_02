@@ -69,16 +69,57 @@ STUDY = {
 
 
 def fmt(mean, std=NAN):
+    """Format a percentage as "mean ± std".
+
+    Args:
+        mean: Mean value, or NaN.
+        std: Standard deviation, or NaN to print the mean only.
+
+    Returns:
+        Text with two decimals, or "—" for a missing mean.
+    """
     if pd.isna(mean):
         return "—"
     return f"{mean:.2f}" if pd.isna(std) else f"{mean:.2f} ± {std:.2f}"
 
 
 def spread(values):
+    """Return the population standard deviation, or NaN for a single value.
+
+    Args:
+        values: Pandas series of scores.
+
+    Returns:
+        Standard deviation with ddof=0, or NaN.
+    """
     return values.std(ddof=0) if len(values) > 1 else NAN
 
 
 class Session:
+    """Run one study from a notebook and show its results.
+
+    Args:
+        study: "paper", "dual", "custom" or "wiki" (see scripts.formal.STUDIES).
+        mode: "formal" trains with the paper schedule, "smoke" runs one epoch,
+            "review" reads the tables stored in the repository.
+        datasets: Dataset keys to run; None runs every dataset of the study.
+        first_seed: First seed, in 0-9.
+        last_seed: Last seed, inclusive.
+        best_every: Scoring interval for the best-epoch report.
+        best_every_large: Scoring interval on PUBMED and CORAFULL.
+        wandb_api_key: W&B key; empty reads the environment or notebook secrets.
+        wandb_entity: W&B entity; empty uses the pipeline default.
+        wandb_project: W&B project; empty uses dcrn-reproduction.
+        sync_wandb: Upload runs to W&B in formal mode.
+        sync_summary_tables: Upload the summary tables in sync_tables().
+        run_attributes: Also run the K-means control on raw attributes.
+        resume_from: Output folder of an earlier session to continue from.
+        save_to_drive: On Colab, store results in Google Drive.
+
+    Raises:
+        ValueError: If src/ differs from the frozen code or an argument is invalid.
+        RuntimeError: If formal mode needs a W&B key and none is found.
+    """
     def __init__(self, study, *, mode="smoke", datasets=None, first_seed=0, last_seed=9, best_every=10, best_every_large=50,
                  wandb_api_key="", wandb_entity="", wandb_project="", sync_wandb=True,
                  sync_summary_tables=True, run_attributes=False, resume_from="", save_to_drive=True):
@@ -184,7 +225,18 @@ class Session:
             copy.rename(self.out)
 
     def run(self, *args, **extra_env):
-        """Chạy một lệnh Python; log đầy đủ vào out/logs/<study>.log, chỉ in các dòng RESULT."""
+        """Run a Python command, logging everything and printing only RESULT lines.
+
+        Args:
+            *args: Arguments after "python -u", e.g. "-m", "scripts.formal", ...
+            **extra_env: Extra environment variables for the child process.
+
+        Returns:
+            None. The full output is appended to out/logs/<study>.log.
+
+        Raises:
+            RuntimeError: If the command fails; the last 30 log lines are printed.
+        """
         child = dict(self.env, WANDB_MODE="online" if "--wandb-online" in args else "offline", **extra_env)
         log = self.out / "logs" / f"{self.study}.log"
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -205,6 +257,15 @@ class Session:
 
     # ------------------------------------------------------------------ huấn luyện
     def train(self):
+        """Train the selected models; completed models are skipped.
+
+        Runs scripts.best_epoch for the chosen datasets and seeds. With
+        run_attributes in formal mode, also runs the raw-attribute K-means control
+        and rebuilds the tables. Does nothing in review mode.
+
+        Returns:
+            None. Prints one line per model and where the results were saved.
+        """
         if self.mode == "review":
             print("Chế độ review: không huấn luyện.")
             return
@@ -224,9 +285,18 @@ class Session:
     # ------------------------------------------------------------------ đọc kết quả
     @property
     def runs_root(self):
+        """Folder holding runs/: the smoke subfolder in smoke mode, else the output root."""
         return self.out / "runs/smoke" if self.mode == "smoke" else self.out
 
     def load(self):
+        """Read the summary tables and best-epoch files once.
+
+        Sets table, pairs, endpoints, best and shown (datasets with results), and
+        prints the datasets that have no results yet.
+
+        Returns:
+            None.
+        """
         if self.loaded:
             return
         self.loaded = True
@@ -269,6 +339,16 @@ class Session:
         return f"{model} ({name})" if name else model
 
     def paper_ref(self, ds, model, metric):
+        """Return the published score of a model.
+
+        Args:
+            ds: Dataset key.
+            model: Pipeline model name.
+            metric: "acc", "nmi", "ari" or "macro_f1".
+
+        Returns:
+            Tuple (mean_pct, std_pct), NaN where the paper gives no value.
+        """
         if (ds, model, metric) in self.cfg["extra"]:
             return self.cfg["extra"][ds, model, metric]
         if model not in self.cfg["refs"]:
@@ -279,7 +359,15 @@ class Session:
         return (NAN, NAN) if row.empty else (float(row.mean_pct.iloc[0]), float(row.std_pct.iloc[0]))
 
     def stats(self, ds, which="final"):
-        """{(mô hình, chỉ số): (trung bình %, độ lệch chuẩn %, n)}: điểm chính thức hoặc ở epoch tốt nhất."""
+        """Collect our scores of one dataset.
+
+        Args:
+            ds: Dataset key.
+            which: "final" for the official endpoint, "best" for the best epoch.
+
+        Returns:
+            Dict from (model, metric) to (mean_pct, std_pct, n).
+        """
         if which == "final":
             rows = self.table[(self.table.dataset == ds) & (self.table.n > 0)]
             return {(r.model, r.metric): (r.mean_pct, r.std_pct, int(r.n)) for r in rows.itertuples()}
@@ -292,6 +380,14 @@ class Session:
 
     # ------------------------------------------------------------------ bảng và biểu đồ
     def score_table(self, ds):
+        """Return the official scores of one dataset as a table.
+
+        Args:
+            ds: Dataset key.
+
+        Returns:
+            DataFrame with one row per model: n and "mean ± std" for each metric.
+        """
         ours = self.stats(ds)
         models = self._present({m for m, _ in ours})
         rows = {self._label(m): {"n": ours[m, "acc"][2], **{label: fmt(*ours[m, k][:2]) for k, label in METRICS.items()}}
@@ -299,7 +395,18 @@ class Session:
         return pd.DataFrame(rows).T
 
     def paper_comparison(self, ds, which="final"):
-        """Chênh lệch = nhóm − bài báo (điểm %); độ lệch tương đối = chênh lệch / bài báo × 100."""
+        """Compare our scores with the paper on one dataset.
+
+        Gap = ours − paper in percentage points; relative error = gap / paper × 100.
+
+        Args:
+            ds: Dataset key.
+            which: "final" or "best".
+
+        Returns:
+            DataFrame indexed by (model, metric), or None if the paper reports
+            no model of this study.
+        """
         ours = self.stats(ds, which)
         rows = []
         for model in self._present({m for m, _ in ours}):
@@ -315,6 +422,15 @@ class Session:
         return pd.DataFrame(rows).set_index(["mô hình", "chỉ số"]) if rows else None
 
     def best_vs_final(self, ds):
+        """Put the best-epoch scores next to the official ones.
+
+        Args:
+            ds: Dataset key.
+
+        Returns:
+            DataFrame with one row per model: n, mean best epoch, and final and
+            best "mean ± std" for each metric.
+        """
         rows = self.best[self.best.dataset == ds]
         result = {}
         for model in self._present(rows.model):
@@ -327,6 +443,15 @@ class Session:
         return pd.DataFrame(result).T
 
     def internal_table(self, ds):
+        """Return the label-free scores on the final embedding.
+
+        Args:
+            ds: Dataset key.
+
+        Returns:
+            DataFrame of Silhouette, Davies–Bouldin and Calinski–Harabasz per
+            model, or None if they were not recorded.
+        """
         rows = self.best[self.best.dataset == ds].dropna(subset=["silhouette"])
         result = {self._label(m): {"n": int((rows.model == m).sum()),
                                    **{label: fmt(rows[rows.model == m][k].mean(), spread(rows[rows.model == m][k]))
@@ -335,6 +460,17 @@ class Session:
         return pd.DataFrame(result).T if result else None
 
     def bar_chart(self, ds, which="final", reference=False, title=""):
+        """Plot the scores of every model, optionally with the paper's values.
+
+        Args:
+            ds: Dataset key.
+            which: "final" or "best".
+            reference: Mark the published means with black ticks.
+            title: Chart title; empty uses the study's default.
+
+        Returns:
+            None. Shows the figure.
+        """
         ours = self.stats(ds, which)
         models = self._present({m for m, _ in ours})
         if not models:
@@ -360,6 +496,15 @@ class Session:
         plt.show()
 
     def epoch_curve(self, ds, metric="acc"):
+        """Plot a metric averaged over seeds at each scored step.
+
+        Args:
+            ds: Dataset key.
+            metric: "acc", "nmi", "ari" or "macro_f1".
+
+        Returns:
+            None. Shows the figure.
+        """
         rows = self.best[self.best.dataset == ds]
         if rows.empty:
             return
@@ -376,6 +521,15 @@ class Session:
         plt.show()
 
     def paired(self, ds):
+        """Return paired changes against the reference model within each seed.
+
+        Args:
+            ds: Dataset key.
+
+        Returns:
+            DataFrame indexed by (model, reference) with n, seeds won on ACC and
+            the mean change of each metric in points, or None.
+        """
         rows = self.pairs[(self.pairs.study == self.study) & (self.pairs.dataset == ds) & (self.pairs.n > 0)]
         if rows.empty:
             return None
@@ -398,7 +552,11 @@ class Session:
 
     # ------------------------------------------------------------------ ba phần của notebook
     def show_final(self):
-        """Kết quả cuối: điểm chính thức sau bước fine-tune cuối và độ đo không cần nhãn."""
+        """Show the official scores, a bar chart and the label-free scores.
+
+        Returns:
+            None. In smoke mode, shows the smoke endpoints instead.
+        """
         self.load()
         if self.mode == "smoke":
             smoke = pd.read_csv(self.runs_root / "endpoints.csv")
@@ -423,7 +581,11 @@ class Session:
                 display(internal)
 
     def show_paper(self):
-        """So với bài báo: điểm chính thức, rồi điểm ở epoch tốt nhất (lạc quan, như mã gốc của tác giả)."""
+        """Show the comparison with the paper, then the best-epoch scores.
+
+        Returns:
+            None.
+        """
         if not self._formal_only():
             return
         if not self.cfg["refs"]:
@@ -446,7 +608,11 @@ class Session:
                   "(chỉ có với các mô hình chạy bằng các notebook này; chế độ review không có).")
 
     def show_analysis(self):
-        """Phân tích sơ bộ: thay đổi theo cặp trong cùng seed, kiểm tra nhận định, ACC theo bước."""
+        """Show paired changes, checks of the paper's claims and the ACC curves.
+
+        Returns:
+            None.
+        """
         if not self._formal_only():
             return
         for ds in self.shown:
@@ -514,6 +680,11 @@ class Session:
 
     # ------------------------------------------------------------------ W&B
     def sync_tables(self):
+        """Upload the summary tables to W&B with scripts.tracking_snapshot.
+
+        Returns:
+            None. Does nothing outside formal mode or when syncing is disabled.
+        """
         if self.upload and self.sync_summary_tables:
             self.run("-m", "scripts.tracking_snapshot", "--output", self.out, "--wandb-online")
             entity = self.env.get("WANDB_ENTITY", "").strip() or runner.WANDB_ENTITY

@@ -38,11 +38,28 @@ LARGE_EVERY = int(os.environ.get("BEST_EVERY_LARGE", "50"))
 
 
 def every():
+    """Return the scoring interval for the dataset being trained.
+
+    Returns:
+        BEST_EVERY_LARGE for PUBMED and CORAFULL, BEST_EVERY otherwise.
+    """
     return LARGE_EVERY if state.get("dataset") in LARGE else EVERY
+
+
 state = {}
 
 
 def capture(name, function, keep=None):
+    """Wrap a function so that its result is kept in the shared state.
+
+    Args:
+        name: Key under which the result is stored.
+        function: Function used inside src.train_dcrn.
+        keep: Optional predicate (args, value) deciding whether to store.
+
+    Returns:
+        Wrapper with the same signature and return value.
+    """
     def wrapped(*args, **kwargs):
         value = function(*args, **kwargs)
         if keep is None or keep(args, value):
@@ -61,17 +78,49 @@ original_train, original_run, original_seed = td.train_dcrn, runner.run, formal.
 
 
 def run_seed(root, dataset, seed, *args, **kwargs):
+    """Record the dataset labels, then call formal.run_seed unchanged.
+
+    Args:
+        root: Output root of the study.
+        dataset: Dataset key.
+        seed: Seed in 0-9.
+        *args: Passed through to formal.run_seed.
+        **kwargs: Passed through to formal.run_seed.
+
+    Returns:
+        The value returned by formal.run_seed.
+    """
     graph = load_dataset(dataset, offline=True)
     state.update(dataset=dataset, labels=graph.labels, classes=graph.spec.classes)
     return original_seed(root, dataset, seed, *args, **kwargs)
 
 
 def run(args, *, checkpoint=None, experiment=None):
+    """Record the model name and output folder, then call run_dcrn.run unchanged.
+
+    Args:
+        args: Runner arguments.
+        checkpoint: Shared joint checkpoint.
+        experiment: Pipeline model name.
+
+    Returns:
+        The value returned by run_dcrn.run.
+    """
     state.update(experiment=experiment, folder=Path(args.output))
     return original_run(args, checkpoint=checkpoint, experiment=experiment)
 
 
 def internal_scores(z, predictions):
+    """Compute label-free cluster quality on an embedding.
+
+    Args:
+        z: Node embeddings, shape (N, k).
+        predictions: K-means cluster IDs, shape (N,).
+
+    Returns:
+        Dict with "silhouette", "davies_bouldin" and "calinski_harabasz",
+        or an empty dict if fewer than two clusters were found.
+    """
     if len(set(predictions)) < 2:
         return {}
     return dict(silhouette=float(silhouette_score(z, predictions)),
@@ -80,6 +129,26 @@ def internal_scores(z, predictions):
 
 
 def train_dcrn(backbone, features, adjacency, *, seed, config, on_epoch=None, **kwargs):
+    """Call src.train_dcrn and also score every few steps to find the best epoch.
+
+    Training is unchanged: scoring uses a separate no-grad forward pass with
+    the same clean inputs as the final evaluation, so the official endpoint is
+    identical. Labels are used only for scoring.
+
+    Args:
+        backbone: Pretrained DFCN with initialized centers.
+        features: Node features.
+        adjacency: Raw adjacency.
+        seed: Training seed, also used for K-means.
+        config: DCRNConfig of the model.
+        on_epoch: Original per-epoch callback, still called.
+        **kwargs: Passed through to src.train_dcrn.
+
+    Returns:
+        The TrainingResult of src.train_dcrn. Also writes <model>.best.json
+        (best and final scores, label-free scores, history) and prints one
+        RESULT line.
+    """
     for key in ("tensors", "reduced", "diffused", "masked", "model"):
         state.pop(key, None)
     two_views = config.variant not in td.SINGLE_VIEW

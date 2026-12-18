@@ -45,6 +45,18 @@ DEFAULT = PROJECT / "results/formal"
 
 
 def settings(dataset, model, smoke):
+    """Build the frozen training settings of one model on one dataset.
+
+    Args:
+        dataset: Dataset key, e.g. "dblp".
+        model: Pipeline model name (DCRN-A, DFCN, Baseline-P, ..., Random-10).
+        smoke: Use the one-epoch smoke schedule instead of the paper schedule.
+
+    Returns:
+        Tuple (config, pretraining, architecture): the DCRNConfig for
+        fine-tuning (400 epochs, the paper's learning rate and alpha), the
+        pretraining TrainConfig as a dict, and the DFCN constructor arguments.
+    """
     spec = DATASETS[dataset]
     base, options = revised_dblp(spec.nodes)
     base = replace(base, normalization="symmetric", finetune_epochs=0)
@@ -68,7 +80,21 @@ def settings(dataset, model, smoke):
 
 
 def validate(record, dataset, seed, model, smoke=False):
-    """Reject a different method, schedule, dataset, source or incomplete history."""
+    """Reject a different method, schedule, dataset, source or incomplete history.
+
+    Args:
+        record: Saved endpoint JSON of one run.
+        dataset: Expected dataset key.
+        seed: Expected seed.
+        model: Expected pipeline model name.
+        smoke: Whether the record should come from a smoke run.
+
+    Returns:
+        None when the record matches the frozen settings.
+
+    Raises:
+        ValueError: If any setting, the loss history or the scores differ.
+    """
     cfg, pre, arch = settings(dataset, model, smoke)
     expected = dict(
         dataset=dataset,
@@ -112,16 +138,44 @@ def validate(record, dataset, seed, model, smoke=False):
 
 
 def folder(root, dataset, seed):
+    """Return the directory holding one seed's checkpoint and endpoints.
+
+    Args:
+        root: Output root of the study.
+        dataset: Dataset key.
+        seed: Seed in 0-9.
+
+    Returns:
+        Path root/runs/<dataset>/<seed>/seed-<seed>.
+    """
     return root / "runs" / dataset / str(seed) / f"seed-{seed}"
 
 
 def save(path, value):
+    """Write a JSON value atomically, rejecting NaN and infinity.
+
+    Args:
+        path: Destination file.
+        value: JSON-serializable value.
+    """
     with atomic_output(path) as tmp:
         tmp.write_text(json.dumps(value, allow_nan=False) + "\n")
 
 
 def endpoint(directory, model):
     # The first CPU runs were started with the generic command-line runner.
+    """Return the endpoint file of one model, accepting the legacy DCRN-A name.
+
+    Args:
+        directory: Seed directory from folder().
+        model: Pipeline model name.
+
+    Returns:
+        Path of <model>.json, or of Baseline-P-D.json for early DCRN-A runs.
+
+    Raises:
+        ValueError: If both DCRN-A files exist.
+    """
     legacy = directory / "Baseline-P-D.json"
     current = directory / f"{model}.json"
     if model == A and legacy.exists():
@@ -132,7 +186,21 @@ def endpoint(directory, model):
 
 
 def checkpoint_for(args, dataset, seed, directory):
-    """Keep the clean joint checkpoint across studies and verify it before reuse."""
+    """Keep the clean joint checkpoint across studies and verify it before reuse.
+
+    Args:
+        args: Runner arguments; device and smoke are recorded in the receipt.
+        dataset: Dataset key.
+        seed: Seed of the checkpoint.
+        directory: Seed directory from folder().
+
+    Returns:
+        Path of joint.pt, pretrained once per dataset, seed, device and torch
+        version and shared by every model of that seed.
+
+    Raises:
+        ValueError: If the checkpoint, its receipt or the runtime changed.
+    """
     path = directory / "joint.pt"
     receipt = directory / "joint.json"
     identity = dict(
@@ -165,7 +233,24 @@ def checkpoint_for(args, dataset, seed, directory):
 
 
 def run_seed(root, dataset, seed, models, device, smoke, log=True, *, online=False):
-    """Save and validate each endpoint before logging it to the selected destination."""
+    """Save and validate each endpoint before logging it to the selected destination.
+
+    Args:
+        root: Output root of the study.
+        dataset: Dataset key.
+        seed: Seed in 0-9.
+        models: Pipeline model names to train; completed ones are skipped.
+        device: "cpu" or "cuda".
+        smoke: Use the one-epoch schedule.
+        log: Log runs to W&B (offline unless online is set).
+        online: Upload runs not yet synced online; needs WANDB_API_KEY.
+
+    Returns:
+        None. Each model writes root/runs/<dataset>/<seed>/seed-<seed>/<model>.json.
+
+    Raises:
+        ValueError: If online logging is requested without a formal run and key.
+    """
     if online and (smoke or not log or not os.environ.get("WANDB_API_KEY", "").strip()):
         raise ValueError("Online logging requires a formal run and WANDB_API_KEY")
     if runner.source_digest() != FROZEN:
@@ -216,6 +301,12 @@ def run_seed(root, dataset, seed, models, device, smoke, log=True, *, online=Fal
 
 
 def references():
+    """Read the published scores of Tables 3 and 4.
+
+    Returns:
+        Dict from (table, dataset, model, metric) to (mean_pct, std_pct),
+        read from configs/paper_scores.csv.
+    """
     with (PROJECT / "configs/paper_scores.csv").open() as stream:
         return {
             (r["table"], r["dataset"], r["model"], r["metric"]): (
@@ -227,6 +318,20 @@ def references():
 
 
 def read_runs(root, smoke):
+    """Load and validate every saved endpoint under root.
+
+    Args:
+        root: Output root of the study.
+        smoke: Read smoke records instead of formal ones.
+
+    Returns:
+        Dict from (dataset, model, seed) to a flat row with identity fields
+        and the four fractional scores.
+
+    Raises:
+        ValueError: If a record is invalid, or models of one seed used
+            different runtimes or initial checkpoints.
+    """
     runs = {}
     for dataset in DATASETS:
         runtime = None
@@ -264,6 +369,19 @@ def read_runs(root, smoke):
 
 
 def summarize(root, smoke=False):
+    """Rebuild the summary tables from all saved endpoints.
+
+    Writes endpoints.csv, one <study>.csv per study (mean and population std
+    in percent, published values, gap_pp and relative error once all 10 seeds
+    exist) and pairs.csv (paired changes within each seed).
+
+    Args:
+        root: Output root of the study.
+        smoke: Only write endpoints.csv for smoke runs.
+
+    Returns:
+        None.
+    """
     runs = read_runs(root, smoke)
     if runs:
         with atomic_output(root / "endpoints.csv") as tmp:
@@ -392,6 +510,14 @@ def summarize(root, smoke=False):
 
 
 def main(argv=None):
+    """Train the requested study, then refresh the summary tables.
+
+    Args:
+        argv: Command-line arguments; None reads sys.argv.
+
+    Returns:
+        Path of <study>.csv for formal runs, None for smoke runs.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--study", choices=STUDIES, default="main")
     parser.add_argument("--datasets", nargs="+", choices=DATASETS)

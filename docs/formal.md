@@ -48,7 +48,7 @@ Add `--wandb-online` (with `WANDB_API_KEY` exported) to upload completed neural 
 
 ## What is frozen
 
-The source fingerprint is `0748aa88c69f3c90013a911b2b9f3f9afdaf20e5273ea572bd0132f50a23adf3`.
+The source fingerprint is `0748aa88c69f3c90013a911b2b9f3f9afdaf20e5273ea572bd0132f50a23adf3`. The check ignores docstrings, blank lines, trailing spaces and line endings: `scripts/run_dcrn.py` hashes `src/` with docstrings removed and returns this fingerprint while that hash equals `CODE_SOURCE`. Documenting the code keeps every saved result valid; any change to code or comments yields a new fingerprint, which the formal checks reject.
 It covers every Python file under `src/` in path order, including the edits present at the freeze on top of `b5fa3db`. [The formal runner](../scripts/formal.py) checks it before training. Frozen means the architecture, objectives and evaluation rules are fixed across experiments. Weights are fitted separately for each graph and seed. Each comparison reloads identical initial weights and centers within a seed.
 
 | Origin | Decision |

@@ -29,6 +29,16 @@ def validate_dataset(graph: GraphDataset, *, strict_paper: bool = False) -> None
 
     Raise ValueError for invalid data. When strict_paper is enabled, also raise
     for published edge-count discrepancies that would otherwise emit a warning.
+
+    Args:
+        graph: Decoded or cached dataset to check.
+        strict_paper: Treat a Table 2 edge-count mismatch as an error.
+
+    Returns:
+        None. Emits a UserWarning for a tolerated Table 2 mismatch.
+
+    Raises:
+        ValueError: If shapes, formats, labels or the graph are invalid.
     """
     spec, x, a, y = graph.spec, graph.features, graph.adjacency, graph.labels
     if x.shape != (spec.nodes, spec.features) or a.shape != (spec.nodes, spec.nodes):

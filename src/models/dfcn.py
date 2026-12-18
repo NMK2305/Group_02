@@ -99,6 +99,16 @@ class DFCN(nn.Module):
 
         For diagnostic readouts, stop at the weighted branch mixture ("mixed")
         or after propagation ("local"). Both skip the global attention step.
+
+        Args:
+            x: Node features, shape (N, input_dim).
+            adj: Normalized adjacency of this view, shape (N, N).
+            trace: Optional recorder of IGAE layer activations.
+            fusion_stage: "mixed", "local" or "full"; see Fusion.forward.
+            node_ids: Original node IDs for node-specific fusion weights.
+
+        Returns:
+            Embeddings with z_ae, z_igae and fused z, each of shape (N, latent_dim).
         """
         z_ae = self.ae.encoder(x)
         z_igae = self.igae.encoder(x, adj, record=trace.encoders if trace else None)
@@ -108,7 +118,17 @@ class DFCN(nn.Module):
     def decode(
         self, embeddings: Embeddings, adj: Tensor, *, trace: IGAETrace | None = None
     ) -> BackboneOutput:
-        """Use the consensus embedding as the input to both decoders."""
+        """Use the consensus embedding as the input to both decoders.
+
+        Args:
+            embeddings: Branch and fused embeddings to decode.
+            adj: Normalized adjacency used by the IGAE decoder.
+            trace: Optional recorder of IGAE decoder activations.
+
+        Returns:
+            BackboneOutput with the embeddings, reconstructed features x_hat and
+            reconstructed A X (z_hat).
+        """
         z = embeddings.z
         return BackboneOutput(
             embeddings.z_ae,
@@ -128,7 +148,17 @@ class DFCN(nn.Module):
         node_ids: Tensor | slice = slice(None),
         trace: IGAETrace | None = None,
     ) -> BackboneOutput:
-        """Return all node representations and reconstructions for a single graph."""
+        """Return all node representations and reconstructions for a single graph.
+
+        Args:
+            x: Node features, shape (N, input_dim).
+            adj: Normalized adjacency, shape (N, N).
+            node_ids: Original node IDs for node-specific fusion weights.
+            trace: Optional recorder of IGAE activations.
+
+        Returns:
+            BackboneOutput from encode followed by decode.
+        """
         return self.decode(
             self.encode(x, adj, node_ids=node_ids, trace=trace), adj, trace=trace
         )

@@ -41,6 +41,13 @@ def export_attributes(root):
 
 
 def main():
+    """Run K-means on raw attributes for 10 seeds and export attributes.csv.
+
+    Completed seeds are read back and checked instead of recomputed.
+
+    Returns:
+        None. Writes runs/attributes/<dataset>/<seed>.json and attributes.csv.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=PROJECT / "results/formal")
     parser.add_argument(

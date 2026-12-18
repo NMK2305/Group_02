@@ -44,7 +44,22 @@ class Fusion(nn.Module):
         stage: str = "full",
         node_ids: Tensor | slice = slice(None),
     ) -> Tensor:
-        """Return a branch mixture, its local propagation or the full residual."""
+        """Return a branch mixture, its local propagation or the full residual.
+
+        Args:
+            z_ae: Autoencoder embeddings, shape (N, k).
+            z_igae: IGAE embeddings, shape (N, k).
+            adj: Normalized adjacency used for local propagation, shape (N, N).
+            stage: "mixed" stops after weighting the branches, "local" after
+                propagation, "full" adds the global self-attention residual.
+            node_ids: Original node IDs selecting rows of node-specific weights.
+
+        Returns:
+            Fused embeddings, shape (N, k).
+
+        Raises:
+            ValueError: If stage is unknown or node weights do not match the rows.
+        """
         if stage not in ("mixed", "local", "full"):
             raise ValueError("Fusion stage must be mixed, local or full")
         if self.graph_weight is None:

@@ -32,6 +32,14 @@ class Autoencoder(nn.Module):
         self.decoder = _mlp(widths[::-1], slope)
 
     def forward(self, x: Tensor) -> tuple[Tensor, Tensor]:
-        """Return attribute embeddings and their standalone reconstruction."""
+        """Return attribute embeddings and their standalone reconstruction.
+
+        Args:
+            x: Node features, shape (N, input_dim).
+
+        Returns:
+            Tuple (z, x_hat): latent codes (N, latent_dim) and reconstructed
+            features (N, input_dim).
+        """
         z = self.encoder(x)
         return z, self.decoder(z)
