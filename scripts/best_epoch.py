@@ -32,6 +32,13 @@ from src.data import load_dataset
 from src.evaluate import cluster_embeddings, evaluate_clustering
 
 EVERY = int(os.environ.get("BEST_EVERY", "10"))
+# PUBMED và CORAFULL (khoảng 20.000 nút) chấm thưa hơn để K-means không chiếm phần lớn thời gian.
+LARGE = ("pubmed", "corafull")
+LARGE_EVERY = int(os.environ.get("BEST_EVERY_LARGE", "50"))
+
+
+def every():
+    return LARGE_EVERY if state.get("dataset") in LARGE else EVERY
 state = {}
 
 
@@ -99,7 +106,7 @@ def train_dcrn(backbone, features, adjacency, *, seed, config, on_epoch=None, **
     def observe(epoch, values):
         if on_epoch is not None:
             on_epoch(epoch, values)
-        if epoch % EVERY == 0 or epoch == config.epochs:
+        if epoch % every() == 0 or epoch == config.epochs:
             score(epoch)
 
     fit = original_train(backbone, features, adjacency, seed=seed, config=config, on_epoch=observe, **kwargs)
@@ -108,7 +115,7 @@ def train_dcrn(backbone, features, adjacency, *, seed, config, on_epoch=None, **
     model = state["experiment"] or config.variant
     path = state["folder"] / f"seed-{seed}" / f"{model}.best.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(dict(dataset=state["dataset"], seed=seed, model=model, every=EVERY,
+    path.write_text(json.dumps(dict(dataset=state["dataset"], seed=seed, model=model, every=every(),
                                     best=best, final=final, internal=internal, history=history)) + "\n")
     line = lambda r: " ".join(f"{k.upper().replace('MACRO_F1', 'F1')} {100 * r[k]:.2f}"
                               for k in ("acc", "nmi", "ari", "macro_f1"))

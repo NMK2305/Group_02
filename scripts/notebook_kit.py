@@ -79,7 +79,7 @@ def spread(values):
 
 
 class Session:
-    def __init__(self, study, *, mode="smoke", datasets=None, first_seed=0, last_seed=9, best_every=10,
+    def __init__(self, study, *, mode="smoke", datasets=None, first_seed=0, last_seed=9, best_every=10, best_every_large=50,
                  wandb_api_key="", wandb_entity="", wandb_project="", sync_wandb=True,
                  sync_summary_tables=True, run_attributes=False, resume_from="", save_to_drive=True):
         if runner.source_digest() != FROZEN:
@@ -94,7 +94,7 @@ class Session:
             raise ValueError("Chọn khoảng seed trong 0–9 với first_seed <= last_seed.")
         self.study, self.mode, self.datasets = study, mode, datasets
         self.seeds = [first_seed] if mode == "smoke" else list(range(first_seed, last_seed + 1))
-        self.best_every, self.run_attributes = best_every, run_attributes
+        self.best_every, self.best_every_large, self.run_attributes = best_every, best_every_large, run_attributes
         self.cfg = STUDY[study]
         self.kaggle = Path("/kaggle/working").exists()
         self.colab = "google.colab" in sys.modules
@@ -213,7 +213,7 @@ class Session:
               f"mô hình {', '.join(self.models)}. Mô hình nào đã có kết quả thì bỏ qua.")
         self.run("-m", "scripts.best_epoch", "--study", self.study, "--datasets", *self.datasets,
                  "--seeds", *self.seeds, "--device", self.device, "--output", self.out, *options,
-                 BEST_EVERY=str(self.best_every))
+                 BEST_EVERY=str(self.best_every), BEST_EVERY_LARGE=str(self.best_every_large))
         if self.mode == "formal" and self.run_attributes:
             self.run("-m", "scripts.attribute_control", "--datasets", *self.datasets, "--output", self.out)
             self.run("-m", "scripts.formal", "--summarize", "--output", self.out)

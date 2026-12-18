@@ -19,7 +19,7 @@ HOW_TO = """**Cách chạy trên Kaggle.** *File → Import Notebook* để tả
 
 **Như bài báo.** Mỗi mô hình chạy 10 lần (seed 0–9), báo cáo trung bình ± độ lệch chuẩn. Trong cùng một seed mọi mô hình dùng chung checkpoint pretrain, và mô hình đã chạy ở notebook khác được dùng lại. Mục *Khác với bài báo và mã gốc* bên dưới liệt kê những chỗ chưa giống.
 
-**Độ đo.** Có nhãn thật: ACC (ghép Hungarian), NMI, ARI, kèm macro F1 như bài báo. Không cần nhãn, trên embedding cuối: Silhouette, Davies–Bouldin, Calinski–Harabasz. Điểm *chính thức* là sau bước fine-tune cuối. Điểm ở *epoch tốt nhất* (chấm mỗi `best_every` bước, giữ mốc có ACC cao nhất, như mã gốc của tác giả) dùng nhãn để chọn nên lạc quan, chỉ để so với bài báo.
+**Độ đo.** Có nhãn thật: ACC (ghép Hungarian), NMI, ARI, kèm macro F1 như bài báo. Không cần nhãn, trên embedding cuối: Silhouette, Davies–Bouldin, Calinski–Harabasz. Điểm *chính thức* là sau bước fine-tune cuối. Điểm ở *epoch tốt nhất* (chấm mỗi `best_every` bước, PUBMED và CORAFULL mỗi `best_every_large` bước, giữ mốc có ACC cao nhất, như mã gốc của tác giả) dùng nhãn để chọn nên lạc quan, chỉ để so với bài báo.
 
 Code nằm ở `scripts/notebook_kit.py` và `scripts/best_epoch.py`; huấn luyện là `scripts.formal` của pipeline."""
 
@@ -38,14 +38,16 @@ DIFFERENCES = """## Khác với bài báo và mã gốc
 | PCA đầu vào | DBLP 50 chiều; ACM, CITE, AMAP 100 chiều | DBLP 50 chiều; ACM, CITE, AMAP giữ thuộc tính gốc |
 | Chuẩn hoá đồ thị (IGAE, tái tạo) | theo hàng, có self-loop | đối xứng, có self-loop |
 | Trọng số pretrain | trọng số pretrain có sẵn cho 4 tập (DBLP, CITE, ACM, AMAP) | nhóm tự pretrain |
-| PUBMED, CORAFULL | bản huấn luyện theo batch 2.000 nút | toàn đồ thị |
+| PUBMED, CORAFULL | bản huấn luyện theo batch 2.000 nút | toàn đồ thị, nên rất chậm (xem bên dưới) |
 | Embedding để chấm | đầu ra khi huấn luyện (đầu vào có nhiễu) | embedding sạch, giữ hai view |
 | Cách lấy điểm | epoch có ACC cao nhất (dùng nhãn) | điểm sau bước cuối; điểm ở epoch tốt nhất báo cáo riêng |
 | Seed | "10 lần với seed khác nhau", không nêu seed | seed 0–9 |
 | Baseline DFCN | số của bài lấy từ DFCN chạy theo cấu hình gốc của DFCN | DFCN chạy cùng lịch và learning rate với DCRN |
 | Môi trường | PyTorch 1.8, RTX 3090 | PyTorch của Kaggle/Colab, T4 hoặc P100; GPU không hoàn toàn tất định |
 
-Các lựa chọn ở những chỗ bài báo không nói rõ (Eq. 5 và 8, cách readout chia nhóm, nhiễu đặc trưng, cách bỏ cạnh, propagation loss) được mô tả trong `docs/formal.md` và `docs/dcrn.md`. Trên DBLP, đầu vào đã giống mã gốc (PCA-50) mà DCRN-A vẫn thấp hơn bài báo nhiều, nên khác biệt về PCA không giải thích được toàn bộ khoảng cách."""
+Các lựa chọn ở những chỗ bài báo không nói rõ (Eq. 5 và 8, cách readout chia nhóm, nhiễu đặc trưng, cách bỏ cạnh, propagation loss) được mô tả trong `docs/formal.md` và `docs/dcrn.md`. Trên DBLP, đầu vào đã giống mã gốc (PCA-50) mà DCRN-A vẫn thấp hơn bài báo nhiều, nên khác biệt về PCA không giải thích được toàn bộ khoảng cách.
+
+**PUBMED và CORAFULL không chạy mặc định.** Bài báo báo cáo Bảng 4 và Hình 5 trên 6 tập, nhưng tác giả huấn luyện hai tập này theo batch 2.000 nút, còn pipeline huấn luyện trên toàn đồ thị (khoảng 20.000 nút). Trên GPU Kaggle, một seed đo được khoảng 40 phút cho 4 mô hình trên PUBMED và khoảng 4,7 giờ trên CORAFULL, so với khoảng 20 phút cho cả DBLP, CITE, ACM, AMAP. Vì vậy notebook 02 và 03 mặc định chạy 4 tập (02 khoảng 3,5 giờ cho 10 seed) và bảng so sánh với bài báo chỉ gồm các tập đã chạy. Muốn chạy thêm, thêm `"pubmed"` hoặc `"corafull"` vào `datasets` ở phiên riêng; hai tập này chấm epoch tốt nhất mỗi `best_every_large` = 50 bước. Kết quả trên hai tập này vẫn khác cách tác giả huấn luyện."""
 
 PARAMS = """STUDY = "__STUDY__"
 mode = "formal"  # "formal": chạy thật | "smoke": kiểm tra nhanh 1 seed, 1 epoch | "review": đọc bảng lưu sẵn
@@ -53,6 +55,7 @@ datasets = __DATASETS__  # chọn trong: __ALLOWED__
 first_seed = 0
 last_seed = 9  # tính cả last_seed; bài báo chạy 10 lần (seed 0–9)
 best_every = 10  # chấm thêm K-means mỗi best_every bước để báo cáo epoch tốt nhất
+best_every_large = 50  # như trên, riêng PUBMED và CORAFULL
 __EXTRA__
 WANDB_API_KEY = "__KEY__"  # hoặc để trống và dùng Secret tên WANDB_API_KEY; đừng commit khi có key
 WANDB_ENTITY = ""  # để trống: entity mặc định của pipeline
@@ -84,11 +87,13 @@ sys.path.insert(0, str(root))
 from scripts.notebook_kit import Session
 
 s = Session(STUDY, mode=os.environ.get("DCRN_MODE", mode), datasets=datasets, first_seed=first_seed,
-            last_seed=last_seed, best_every=best_every, wandb_api_key=WANDB_API_KEY, wandb_entity=WANDB_ENTITY,
+            last_seed=last_seed, best_every=best_every,
+            best_every_large=best_every_large, wandb_api_key=WANDB_API_KEY, wandb_entity=WANDB_ENTITY,
             wandb_project=WANDB_PROJECT, sync_wandb=sync_wandb, sync_summary_tables=sync_summary_tables,
             resume_from=resume_from, save_to_drive=save_to_drive__ATTR__)"""
 
-ABLATION = ["dblp", "cite", "acm", "amap", "pubmed", "corafull"]
+# Bảng 4 và Hình 5 có 6 tập; mặc định chạy 4 tập, PUBMED và CORAFULL thêm vào khi cần (xem DIFFERENCES).
+ABLATION = ["dblp", "cite", "acm", "amap"]
 
 NOTEBOOKS = {
     "02_ablation_table4.ipynb": dict(
