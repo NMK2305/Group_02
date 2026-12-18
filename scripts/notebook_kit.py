@@ -6,6 +6,8 @@ Notebook chỉ đặt tham số rồi gọi:
     s.train()          # chạy scripts.best_epoch (= scripts.formal + chấm thêm epoch tốt nhất)
     s.show_final()     # kết quả cuối
     s.show_paper()     # so sánh với bài báo (điểm chính thức và epoch tốt nhất)
+    s.train_authors()  # notebook 02: chạy mã gốc của tác giả (with_authors=True)
+    s.show_authors()   # notebook 02: so DCRN-A với mã gốc và bài báo
     s.show_analysis()  # phân tích sơ bộ
     s.sync_tables()    # đưa các bảng tổng hợp lên W&B
 
@@ -95,6 +97,290 @@ def spread(values):
     return values.std(ddof=0) if len(values) > 1 else NAN
 
 
+# Mã gốc của tác giả DCRN, chạy nguyên vẹn để so với pipeline (Session.train_authors).
+AUTHORS_REPO = "https://github.com/yueliu1999/DCRN.git"
+AUTHORS_COMMIT = "189f6f389a3e4f13d4b855b0d1035560238ecbf8"
+AUTHORS_DATASETS = ("dblp", "cite", "acm", "amap")  # tác giả chỉ phát hành trọng số pretrain cho 4 tập này
+AUTHORS = {"acc": "acc", "nmi": "nmi", "ari": "ari", "macro_f1": "f1"}  # tên chỉ số của nhóm -> của mã gốc
+
+
+def authors_prepare(folder):
+    """Clone the authors' code at the pinned commit and install its extra dependency.
+
+    Args:
+        folder: Directory that will hold the clone (created if missing).
+
+    Returns:
+        Path of the clone, checked out at AUTHORS_COMMIT.
+
+    Raises:
+        RuntimeError: If an existing clone is at another commit.
+    """
+    code = Path(folder).resolve()
+    if not (code / ".git").exists():
+        code.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "clone", "-q", AUTHORS_REPO, str(code)], check=True)
+        subprocess.run(["git", "-C", str(code), "checkout", "-q", AUTHORS_COMMIT], check=True)
+    head = subprocess.run(["git", "-C", str(code), "rev-parse", "HEAD"], check=True,
+                          capture_output=True, text=True).stdout.strip()
+    if head != AUTHORS_COMMIT:
+        raise RuntimeError(f"{code} đang ở commit {head}, cần {AUTHORS_COMMIT}.")
+    if find_spec("munkres") is None:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "munkres==1.1.4"], check=True)
+    return code
+
+
+def authors_place(code, name):
+    """Put one dataset where the authors' loader expects it.
+
+    The archive is the pipeline's hash-checked copy of the source the authors'
+    README points to (Awesome Deep Graph Clustering); its three arrays are written
+    unchanged to dataset/<name>/<name>_{adj,feat,label}.npy.
+
+    Args:
+        code: Path of the authors' clone.
+        name: One of AUTHORS_DATASETS.
+
+    Returns:
+        Path of the dataset folder inside the clone.
+    """
+    from zipfile import ZipFile
+
+    from src.data.download import DATASETS as SPECS, download
+
+    folder = Path(code) / "dataset" / name
+    targets = {part: folder / f"{name}_{part}.npy" for part in ("adj", "feat", "label")}
+    if not all(path.exists() for path in targets.values()):
+        prefix = "citeseer/citeseer" if name == "cite" else name
+        folder.mkdir(parents=True, exist_ok=True)
+        with ZipFile(download(SPECS[name])) as archive:
+            for part, path in targets.items():
+                path.write_bytes(archive.read(f"{prefix}_{part}.npy"))
+    return folder
+
+
+def authors_worker(code, name, seed, epochs, path):
+    """Run main.py of the authors' code in this process and write the result file.
+
+    Only the clustering function that the training loop calls after every epoch
+    is wrapped, to record each epoch's scores; the algorithm, preprocessing,
+    pretrained weights and hyperparameters are the authors'.
+
+    Args:
+        code: Path of the authors' clone.
+        name: Dataset name.
+        seed: Random seed passed to the authors' setup_seed.
+        epochs: Training epochs.
+        path: Result JSON to write.
+
+    Returns:
+        None.
+
+    Raises:
+        RuntimeError: If the recorded best epoch differs from what the code returns.
+    """
+    import runpy
+    import time
+
+    import torch
+
+    code = Path(code).resolve()
+    os.chdir(code)
+    sys.path.insert(0, str(code))
+    sys.argv = ["main.py", "--name", name, "--seed", str(seed), "--epoch", str(epochs)]
+    import opt  # mã gốc đọc sys.argv khi import
+
+    opt.args.cuda = torch.cuda.is_available()  # cờ --cuda của mã gốc không tắt được từ dòng lệnh
+    import train
+
+    history, clustering = [], train.clustering
+
+    def recorded(Z, y):
+        result = clustering(Z, y)
+        history.append([float(v) for v in result[:4]])
+        return result
+
+    train.clustering = recorded  # lần gọi lúc khởi tạo tâm cụm nằm trong utils nên không bị ghi
+    start = time.time()
+    runpy.run_path("main.py", run_name="__main__")
+    best = max(range(len(history)), key=lambda i: history[i][0])  # như mã gốc: ACC cao nhất, gặp trước thì giữ
+    reported = [opt.args.acc, opt.args.nmi, opt.args.ari, opt.args.f1]
+    if [round(v, 10) for v in reported] != [round(v, 10) for v in history[best]]:
+        raise RuntimeError("Điểm ghi lại không khớp điểm mã gốc trả về.")
+    names = list(AUTHORS.values())
+    Path(path).write_text(json.dumps({
+        "dataset": name, "seed": seed, "epochs": epochs, "commit": AUTHORS_COMMIT,
+        "device": str(opt.args.device), "torch": torch.__version__, "seconds": round(time.time() - start, 1),
+        "best_epoch": best + 1,
+        "best": {m: 100 * v for m, v in zip(names, reported)},
+        "final": {m: 100 * v for m, v in zip(names, history[-1])},
+        "acc_curve": [100 * h[0] for h in history],
+    }, indent=1), encoding="utf-8")
+
+
+def authors_wandb(path):
+    """Upload one stored run of the authors' code to W&B and mark it as uploaded.
+
+    The run goes to the pipeline's project (WANDB_ENTITY and WANDB_PROJECT
+    override the defaults) in group "authors": ACC per epoch as the history, the
+    best-epoch and final scores as the summary. A run already marked online is
+    skipped.
+
+    Args:
+        path: Result JSON written by authors_worker.
+
+    Returns:
+        None. Adds wandb_id and wandb_mode to the file.
+    """
+    import wandb
+
+    path = Path(path)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    if record.get("wandb_mode") == "online":
+        return
+    with wandb.init(
+        project=os.environ.get("WANDB_PROJECT", "").strip() or runner.WANDB_PROJECT,
+        entity=os.environ.get("WANDB_ENTITY", "").strip() or runner.WANDB_ENTITY,
+        group="authors", job_type="authors-code", mode="online", save_code=False,
+        name=f"{record['dataset']}-authors-{record['seed']}",
+        config={k: v for k, v in record.items() if k not in ("best", "final", "acc_curve", "wandb_id", "wandb_mode")}
+        | {"source": AUTHORS_REPO},
+    ) as run:
+        for epoch, acc in enumerate(record["acc_curve"], start=1):
+            run.log({"acc": acc}, step=epoch)
+        run.summary.update({f"best/{m}": v for m, v in record["best"].items()}
+                           | {f"final/{m}": v for m, v in record["final"].items()}
+                           | {"best_epoch": record["best_epoch"]})
+        record["wandb_id"], record["wandb_mode"] = run.id, "online"
+    path.write_text(json.dumps(record, indent=1), encoding="utf-8")
+
+
+def authors_collect(folder):
+    """Read every stored run of the authors' code.
+
+    Args:
+        folder: Folder holding <dataset>/seed-<seed>.json.
+
+    Returns:
+        DataFrame with one row per run: dataset, seed, epochs, best_epoch,
+        best_<metric>, final_<metric> (in %), seconds and acc_curve.
+    """
+    rows = []
+    for path in sorted(Path(folder).glob("*/seed-*.json")):
+        r = json.loads(path.read_text(encoding="utf-8"))
+        rows.append(dict(dataset=r["dataset"], seed=r["seed"], epochs=r["epochs"], best_epoch=r["best_epoch"],
+                         **{"best_" + m: r["best"][m] for m in AUTHORS.values()},
+                         **{"final_" + m: r["final"][m] for m in AUTHORS.values()},
+                         seconds=r["seconds"], acc_curve=r["acc_curve"]))
+    columns = ["dataset", "seed", "epochs", "best_epoch", *("best_" + m for m in AUTHORS.values()),
+               *("final_" + m for m in AUTHORS.values()), "seconds", "acc_curve"]
+    return pd.DataFrame(rows, columns=columns)
+
+
+def paper_dcrn(paper, ds, metric):
+    """Return DCRN's published score (Baseline-P-D in Table 4).
+
+    Args:
+        paper: DataFrame of configs/paper_scores.csv.
+        ds: Dataset key.
+        metric: "acc", "nmi", "ari" or "macro_f1".
+
+    Returns:
+        Tuple (mean_pct, std_pct), NaN if the paper gives no value.
+    """
+    row = paper[(paper.table == 4) & (paper.dataset == ds) & (paper.model == "DCRN-A") & (paper.metric == metric)]
+    return (NAN, NAN) if row.empty else (float(row.mean_pct.iloc[0]), float(row.std_pct.iloc[0]))
+
+
+def authors_stats(runs, ds, which):
+    """Summarize the authors' code runs of one dataset.
+
+    Args:
+        runs: DataFrame from authors_collect.
+        ds: Dataset key.
+        which: "best" (the authors' reporting: epoch with the highest ACC) or
+            "final" (after the last epoch, as the pipeline reports).
+
+    Returns:
+        Dict from metric to (mean_pct, std_pct, n).
+    """
+    g = runs[runs.dataset == ds]
+    return {m: (g[f"{which}_{a}"].mean(), spread(g[f"{which}_{a}"]), len(g)) for m, a in AUTHORS.items()}
+
+
+def authors_comparison(runs, paper, ds, ours):
+    """Compare the authors' code and our DCRN-A with the paper on one dataset.
+
+    Each score column is followed by its relative error to the paper,
+    (score − paper) / paper × 100.
+
+    Args:
+        runs: DataFrame from authors_collect.
+        paper: DataFrame of configs/paper_scores.csv.
+        ds: Dataset key.
+        ours: Dict {"best": stats, "final": stats} of our DCRN-A, where stats maps
+            metric to (mean_pct, std_pct, n).
+
+    Returns:
+        DataFrame with one row per metric.
+    """
+    columns = [("mã gốc, tốt nhất", authors_stats(runs, ds, "best")),
+               ("mã gốc, cuối", authors_stats(runs, ds, "final")),
+               ("nhóm, tốt nhất", ours["best"]), ("nhóm, cuối", ours["final"])]
+    rows = {}
+    for metric, label in METRICS.items():
+        p_mean, p_std = paper_dcrn(paper, ds, metric)
+        line = {"bài báo": fmt(p_mean, p_std)}
+        for name, stats in columns:
+            mean, std, n = stats.get(metric, (NAN, NAN, 0))
+            line[f"{name} (n={n})"] = fmt(mean, std)
+            line[f"{name}: Δ%"] = round((mean - p_mean) / p_mean * 100, 2) if n else NAN
+        rows[label] = line
+    return pd.DataFrame(rows).T
+
+
+def authors_line(result):
+    """Format one run of the authors' code as a log line.
+
+    Args:
+        result: Dict stored by authors_worker.
+
+    Returns:
+        One line with the best-epoch and final scores.
+    """
+    score = lambda d: " ".join(f"{METRICS[m]} {d[a]:.2f}" for m, a in AUTHORS.items())
+    return (f"{result['dataset']} seed {result['seed']} mã gốc: epoch tốt nhất {result['best_epoch']}: "
+            f"{score(result['best'])} | epoch cuối: {score(result['final'])}")
+
+
+def authors_curve(runs, paper, datasets):
+    """Plot the authors' ACC per epoch, averaged over seeds, one panel per dataset.
+
+    Args:
+        runs: DataFrame from authors_collect.
+        paper: DataFrame of configs/paper_scores.csv.
+        datasets: Dataset keys to plot.
+
+    Returns:
+        None. Shows the figure.
+    """
+    shown = [ds for ds in datasets if (runs.dataset == ds).any()]
+    if not shown:
+        return
+    fig, axes = plt.subplots(1, len(shown), figsize=(3.2 * len(shown), 2.8), squeeze=False)
+    for ax, ds in zip(axes[0], shown):
+        curves = np.array(runs[runs.dataset == ds].acc_curve.tolist())
+        ax.plot(np.arange(1, curves.shape[1] + 1), curves.mean(0), color="#257de0", lw=1.5)
+        ax.axhline(paper_dcrn(paper, ds, "acc")[0], color="#191919", lw=0.8, ls="--")
+        ax.set(title=f"{ds.upper()} (n={len(curves)})", xlabel="epoch")
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.grid(alpha=0.2)
+    axes[0][0].set_ylabel("ACC (%)")
+    fig.suptitle("Mã gốc: ACC trung bình qua các seed theo epoch; vạch đứt là bài báo", fontsize=10)
+    fig.tight_layout()
+    plt.show()
+
+
 class Session:
     """Run one study from a notebook and show its results.
 
@@ -113,6 +399,7 @@ class Session:
         sync_wandb: Upload runs to W&B in formal mode.
         sync_summary_tables: Upload the summary tables in sync_tables().
         run_attributes: Also run the K-means control on raw attributes.
+        with_authors: Let train_authors() run the authors' code (study "paper").
         resume_from: Output folder of an earlier session to continue from.
         save_to_drive: On Colab, store results in Google Drive.
 
@@ -122,7 +409,8 @@ class Session:
     """
     def __init__(self, study, *, mode="smoke", datasets=None, first_seed=0, last_seed=9, best_every=10, best_every_large=50,
                  wandb_api_key="", wandb_entity="", wandb_project="", sync_wandb=True,
-                 sync_summary_tables=True, run_attributes=False, resume_from="", save_to_drive=True):
+                 sync_summary_tables=True, run_attributes=False, with_authors=False, resume_from="",
+                 save_to_drive=True):
         if runner.source_digest() != FROZEN:
             raise ValueError("src/ không khớp mã băm frozen của pipeline.")
         if mode not in ("smoke", "review", "formal"):
@@ -136,6 +424,7 @@ class Session:
         self.study, self.mode, self.datasets = study, mode, datasets
         self.seeds = [first_seed] if mode == "smoke" else list(range(first_seed, last_seed + 1))
         self.best_every, self.best_every_large, self.run_attributes = best_every, best_every_large, run_attributes
+        self.with_authors = with_authors
         self.cfg = STUDY[study]
         self.kaggle = Path("/kaggle/working").exists()
         self.colab = "google.colab" in sys.modules
@@ -237,7 +526,7 @@ class Session:
         Raises:
             RuntimeError: If the command fails; the last 30 log lines are printed.
         """
-        child = dict(self.env, WANDB_MODE="online" if "--wandb-online" in args else "offline", **extra_env)
+        child = {**self.env, "WANDB_MODE": "online" if "--wandb-online" in args else "offline", **extra_env}
         log = self.out / "logs" / f"{self.study}.log"
         log.parent.mkdir(parents=True, exist_ok=True)
         tail = deque(maxlen=30)
@@ -678,6 +967,93 @@ class Session:
         display(Markdown("Mức tăng ACC so với Baseline (DFCN), nhóm so với bài báo:"))
         return pd.DataFrame(rows).T
 
+    # ------------------------------------------------------------------ mã gốc của tác giả
+    @property
+    def authors_root(self):
+        """Folder of the authors' code runs, kept with the other outputs so resume_from carries it."""
+        return self.runs_root / "authors"
+
+    def train_authors(self):
+        """Run the authors' code (yueliu1999/DCRN @ 189f6f3) on the selected datasets and seeds.
+
+        Each run executes in its own process and stores both the authors' score
+        (best epoch) and the score after the last epoch. Finished runs are skipped.
+        In formal mode with W&B on, each run is also uploaded (group "authors")
+        once. Smoke mode runs 3 epochs into the smoke folder.
+
+        Returns:
+            None. Prints one line per run.
+        """
+        if self.mode == "review" or not self.with_authors:
+            print("Bỏ qua mã gốc (chế độ review hoặc with_authors = False).")
+            return
+        datasets = [ds for ds in self.datasets if ds in AUTHORS_DATASETS]
+        epochs = 3 if self.mode == "smoke" else 400
+        code = authors_prepare(Path(tempfile.gettempdir()) / "dcrn-authors")  # ngoài output cho gọn
+        print(f"Chạy mã gốc commit {AUTHORS_COMMIT[:7]}: {', '.join(datasets)}; seed {self.seeds[0]}–{self.seeds[-1]}; "
+              f"{epochs} epoch. Lần chạy đã có kết quả thì bỏ qua.")
+        log = self.out / "logs" / "authors.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        for ds in datasets:
+            authors_place(code, ds)
+            for seed in self.seeds:
+                path = self.authors_root / ds / f"seed-{seed}.json"
+                if not path.exists():
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    done = subprocess.run(
+                        [sys.executable, "-u", "-m", "scripts.notebook_kit", "--authors", str(code), ds, str(seed),
+                         str(epochs), str(path)], cwd=PROJECT, capture_output=True, text=True,
+                        encoding="utf-8", errors="replace")
+                    with log.open("a", encoding="utf-8") as stream:
+                        stream.write(done.stdout + done.stderr)
+                    if done.returncode or not path.exists():
+                        print("\n".join((done.stdout + done.stderr).splitlines()[-30:]))
+                        raise RuntimeError(f"Mã gốc lỗi ở {ds} seed {seed}, log đầy đủ ở {log}")
+                if self.upload:
+                    self.run("-m", "scripts.notebook_kit", "--authors-wandb", path, WANDB_MODE="online")
+                print(authors_line(json.loads(path.read_text(encoding="utf-8"))), flush=True)
+
+    def show_authors(self):
+        """Compare DCRN-A with the authors' code and the paper.
+
+        Returns:
+            None. Shows one table per dataset, an ACC bar chart and the authors'
+            ACC curves.
+        """
+        if not self._formal_only():
+            return
+        runs = authors_collect(self.authors_root)
+        runs = runs[runs.epochs == 400]
+        shown = [ds for ds in self.shown if (runs.dataset == ds).any()]
+        if not shown:
+            print("Chưa có lần chạy nào của mã gốc: đặt with_authors = True rồi chạy ô train_authors().")
+            return
+        labels = ["bài báo", "mã gốc, tốt nhất", "mã gốc, cuối", "nhóm, tốt nhất", "nhóm, cuối"]
+        bars = {label: [] for label in labels}
+        for ds in shown:
+            self._title(ds)
+            ours = {which: {m: v for (model, m), v in self.stats(ds, which).items() if model == "DCRN-A"}
+                    for which in ("best", "final")}
+            display(authors_comparison(runs, self.paper, ds, ours))
+            values = [paper_dcrn(self.paper, ds, "acc")[0], authors_stats(runs, ds, "best")["acc"][0],
+                      authors_stats(runs, ds, "final")["acc"][0],
+                      ours["best"].get("acc", (NAN,))[0], ours["final"].get("acc", (NAN,))[0]]
+            for label, value in zip(labels, values):
+                bars[label].append(value)
+        x, width = np.arange(len(shown)), 0.16
+        colors = ["#191919", "#257de0", "#84b9f3", "#f47230", "#f8b48f"]
+        fig, ax = plt.subplots(figsize=(8, 3.4))
+        for i, (label, color) in enumerate(zip(labels, colors)):
+            ax.bar(x + (i - 2) * width, bars[label], width * 0.9, color=color, label=label)
+        ax.set(xticks=x, xticklabels=[ds.upper() for ds in shown], ylabel="ACC (%)",
+               title="DCRN: bài báo, mã gốc của tác giả và cài đặt của nhóm")
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.grid(axis="y", alpha=0.2)
+        ax.legend(frameon=False, fontsize=8, ncol=5, loc="upper center", bbox_to_anchor=(0.5, -0.12))
+        fig.tight_layout()
+        plt.show()
+        authors_curve(runs, self.paper, shown)
+
     # ------------------------------------------------------------------ W&B
     def sync_tables(self):
         """Upload the summary tables to W&B with scripts.tracking_snapshot.
@@ -694,3 +1070,14 @@ class Session:
             print("sync_wandb = False: log W&B nằm offline ở", self.out / "wandb")
         else:
             print("Chỉ đưa lên W&B ở chế độ formal.")
+
+
+if __name__ == "__main__":
+    # Session.train_authors chạy mỗi lần chạy mã gốc trong một tiến trình riêng qua lệnh này.
+    if len(sys.argv) == 7 and sys.argv[1] == "--authors":
+        authors_worker(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), sys.argv[6])
+    elif len(sys.argv) == 3 and sys.argv[1] == "--authors-wandb":
+        authors_wandb(sys.argv[2])
+    else:
+        raise SystemExit("Dùng: python -m scripts.notebook_kit --authors CODE DATASET SEED EPOCHS OUT_JSON\n"
+                         "      python -m scripts.notebook_kit --authors-wandb OUT_JSON")

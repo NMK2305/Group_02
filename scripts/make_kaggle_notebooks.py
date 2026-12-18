@@ -92,12 +92,19 @@ s = Session(STUDY, mode=os.environ.get("DCRN_MODE", mode), datasets=datasets, fi
             wandb_project=WANDB_PROJECT, sync_wandb=sync_wandb, sync_summary_tables=sync_summary_tables,
             resume_from=resume_from, save_to_drive=save_to_drive__ATTR__)"""
 
+AUTHORS_SECTION = """## 4. So sánh với mã gốc của tác giả
+Chạy chính mã gốc của tác giả ([yueliu1999/DCRN, commit 189f6f3](https://github.com/yueliu1999/DCRN/tree/189f6f3)) trên các tập đã chọn, cùng seed, rồi đặt DCRN-A của nhóm cạnh bài báo và mã gốc. Mã gốc giữ nguyên: PCA (DBLP 50 chiều; CITE, ACM, AMAP 100 chiều), chuẩn hoá đồ thị theo hàng, trọng số pretrain tác giả phát hành (một bộ dùng cho mọi seed), siêu tham số trong `utils.setup`, 400 epoch, K-means 20 lần khởi tạo sau mỗi epoch. Notebook chỉ bọc hàm `clustering` để ghi điểm từng epoch, nên một lần chạy cho cả điểm theo cách tác giả báo cáo (*tốt nhất*: epoch có ACC cao nhất) và điểm sau epoch cuối (*cuối*, như điểm chính thức của nhóm). `Δ%` là độ lệch tương đối so với bài báo.
+
+Cách đọc: nếu mã gốc *tốt nhất* gần bài báo thì số của bài báo tái hiện được bằng mã gốc, và phần nhóm thấp hơn đến từ những chỗ pipeline khác mã gốc (bảng *Khác với bài báo và mã gốc* ở đầu notebook). Khoảng cách giữa *tốt nhất* và *cuối* của mã gốc cho biết cách chọn epoch đóng góp bao nhiêu.
+
+Giới hạn: tác giả chỉ phát hành trọng số pretrain cho DBLP, CITE, ACM, AMAP nên chỉ chạy các tập này; thư viện là bản có sẵn của Kaggle (PyTorch 2.x), không phải PyTorch 1.8 của tác giả. Thời gian thêm khoảng 3–5 phút mỗi seed mỗi tập (chủ yếu là K-means sau mỗi epoch), tức khoảng 2–3,5 giờ cho 4 tập × 10 seed; kết quả lưu ở `authors/` trong output nên `resume_from` dùng lại được. Ở chế độ formal có W&B, mỗi lần chạy mã gốc được đưa lên cùng project, group `authors`, tên `<tập>-authors-<seed>` (ACC theo epoch; điểm tốt nhất và cuối ở summary). Muốn bỏ phần này: `with_authors = False`."""
+
 # Bảng 4 và Hình 5 có 6 tập; mặc định chạy 4 tập, PUBMED và CORAFULL thêm vào khi cần (xem DIFFERENCES).
 ABLATION = ["dblp", "cite", "acm", "amap"]
 
 NOTEBOOKS = {
     "02_ablation_table4.ipynb": dict(
-        study="paper", datasets=ABLATION,
+        study="paper", datasets=ABLATION, authors=True,
         title="""# Thực nghiệm 2: Ablation DICR và Propagated Regularization (Bảng 4)
 
 Đo đóng góp của **D** (Dual Information Correlation Reduction, $\\mathcal L_N + \\mathcal L_F$) và **P** (propagated regularization, $\\gamma\\mathcal L_R$).
@@ -181,12 +188,14 @@ def build(spec, key=""):
     from scripts.formal import STUDIES
 
     allowed = STUDIES[spec["study"]][0]
-    attributes = spec.get("attributes")
+    attributes, authors = spec.get("attributes"), spec.get("authors")
+    extra = ("run_attributes = False  # formal: thêm đối chứng K-means trên thuộc tính gốc (10 seed, CPU)\n"
+             if attributes else "")
+    extra += ("with_authors = True  # chạy thêm mã gốc của tác giả để so (mục 4)\n" if authors else "")
     params = (PARAMS.replace("__STUDY__", spec["study"]).replace("__DATASETS__", repr(spec["datasets"]))
-              .replace("__ALLOWED__", ", ".join(allowed)).replace("__KEY__", key)
-              .replace("__EXTRA__", "run_attributes = False  # formal: thêm đối chứng K-means trên thuộc tính gốc (10 seed, CPU)\n"
-                       if attributes else ""))
-    boot = BOOT.replace("__ATTR__", ",\n            run_attributes=run_attributes" if attributes else "")
+              .replace("__ALLOWED__", ", ".join(allowed)).replace("__KEY__", key).replace("__EXTRA__", extra))
+    boot = BOOT.replace("__ATTR__", ",\n            run_attributes=run_attributes" if attributes
+                        else ",\n            with_authors=with_authors" if authors else "")
     cells = [
         md(spec["title"] + "\n\n" + HOW_TO),
         md(DIFFERENCES),
@@ -199,10 +208,11 @@ def build(spec, key=""):
         code("s.show_final()"),
         md("## 3. So sánh với bài báo\nChênh lệch = nhóm − bài báo (điểm %); độ lệch tương đối = chênh lệch / bài báo × 100; đọc kèm cột `n`. Sau đó là điểm ở epoch tốt nhất (lạc quan, như mã gốc của tác giả) cạnh điểm chính thức và so với bài báo."),
         code("s.show_paper()"),
-        md("## 4. Phân tích sơ bộ\nThay đổi theo cặp trong cùng seed (cùng checkpoint), `thắng (ACC)` là số seed model có ACC cao hơn reference; ACC trung bình theo bước fine-tune."),
+        *([md(AUTHORS_SECTION), code("s.train_authors()\ns.show_authors()")] if authors else []),
+        md(f"## {4 + bool(authors)}. Phân tích sơ bộ\nThay đổi theo cặp trong cùng seed (cùng checkpoint), `thắng (ACC)` là số seed model có ACC cao hơn reference; ACC trung bình theo bước fine-tune."),
         code("s.show_analysis()"),
         md("### Nhận xét\nĐiền sau khi có kết quả. " + spec["notes"]),
-        md("## 5. Đưa bảng tổng hợp lên W&B"),
+        md(f"## {5 + bool(authors)}. Đưa bảng tổng hợp lên W&B"),
         code("s.sync_tables()"),
     ]
     return {"cells": cells,
@@ -223,10 +233,11 @@ def write(folder, key=""):
         None.
     """
     folder.mkdir(parents=True, exist_ok=True)
-    for name, spec in NOTEBOOKS.items():
-        text = json.dumps(build(spec, key), ensure_ascii=False, indent=1) + "\n"
+    books = {name: build(spec, key) for name, spec in NOTEBOOKS.items()}
+    for name, book in books.items():
+        text = json.dumps(book, ensure_ascii=False, indent=1) + "\n"
         (folder / name).write_text(text, encoding="utf-8", newline="\n")
-    print("Đã ghi", len(NOTEBOOKS), "notebook vào", folder)
+    print("Đã ghi", len(books), "notebook vào", folder)
 
 
 def main():
