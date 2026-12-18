@@ -17,11 +17,35 @@ OUT = ROOT / "notebooks" / "kaggle"
 
 HOW_TO = """**Cách chạy trên Kaggle.** *File → Import Notebook* để tải notebook lên; trong *Settings* bật **Internet** và chọn **GPU**; thêm Secret `WANDB_API_KEY` (*Add-ons → Secrets*) hoặc điền vào ô thiết lập; rồi *Run All*. Notebook tự `git clone` nhánh `feat/experiments`, kiểm tra mã băm của `src/`, tải dữ liệu và ghi kết quả vào `/kaggle/working/dcrn/`. Chạy tiếp ở phiên sau: *Save Version*, gắn output đó làm input và đặt `resume_from`. Trên Colab cũng chạy được; kết quả lưu ở `MyDrive/DCRN/`.
 
-**Như bài báo.** Mỗi mô hình chạy 10 lần (seed 0–9), báo cáo trung bình ± độ lệch chuẩn, trên đúng các tập dữ liệu của bài. Hai điểm khác đã biết của pipeline: PUBMED có 44.324 cạnh (Bảng 2 ghi 44.325), DBLP được giảm còn 50 chiều bằng PCA (theo DFCN). Trong cùng một seed mọi mô hình dùng chung checkpoint pretrain, và mô hình đã chạy ở notebook khác được dùng lại.
+**Như bài báo.** Mỗi mô hình chạy 10 lần (seed 0–9), báo cáo trung bình ± độ lệch chuẩn. Trong cùng một seed mọi mô hình dùng chung checkpoint pretrain, và mô hình đã chạy ở notebook khác được dùng lại. Mục *Khác với bài báo và mã gốc* bên dưới liệt kê những chỗ chưa giống.
 
 **Độ đo.** Có nhãn thật: ACC (ghép Hungarian), NMI, ARI, kèm macro F1 như bài báo. Không cần nhãn, trên embedding cuối: Silhouette, Davies–Bouldin, Calinski–Harabasz. Điểm *chính thức* là sau bước fine-tune cuối. Điểm ở *epoch tốt nhất* (chấm mỗi `best_every` bước, giữ mốc có ACC cao nhất, như mã gốc của tác giả) dùng nhãn để chọn nên lạc quan, chỉ để so với bài báo.
 
 Code nằm ở `scripts/notebook_kit.py` và `scripts/best_epoch.py`; huấn luyện là `scripts.formal` của pipeline."""
+
+DIFFERENCES = """## Khác với bài báo và mã gốc
+Đối chiếu với `paper/DCRN.pdf` và mã gốc của tác giả ([yueliu1999/DCRN, commit 189f6f3](https://github.com/yueliu1999/DCRN/tree/189f6f3)). Pipeline giữ nguyên các điểm khác này; cần nêu khi so sánh với số của bài báo.
+
+**Giống bài báo và mã gốc**
+- Dữ liệu: 6 tập khớp Bảng 2 về số nút, đặc trưng, cạnh và lớp (riêng PUBMED: 44.324 cạnh, Bảng 2 ghi 44.325).
+- Độ đo: ACC và macro F1 sau ghép Hungarian (Munkres), NMI chuẩn hoá `arithmetic`, ARI; K-means 20 lần khởi tạo.
+- Siêu tham số: lr (1e-3 AMAP, 1e-4 DBLP, 5e-5 ACM, 1e-5 CITE/PUBMED/CORAFULL), α (0.1 PUBMED, 0.2 còn lại), λ = 10, γ = 1e3, K = số cụm; pretrain 30 epoch, ghép 100 epoch, 400 bước fine-tune; 10 lần chạy.
+
+**Khác**
+
+| Điểm | Mã gốc của tác giả | Pipeline của nhóm |
+|---|---|---|
+| PCA đầu vào | DBLP 50 chiều; ACM, CITE, AMAP 100 chiều | DBLP 50 chiều; ACM, CITE, AMAP giữ thuộc tính gốc |
+| Chuẩn hoá đồ thị (IGAE, tái tạo) | theo hàng, có self-loop | đối xứng, có self-loop |
+| Trọng số pretrain | trọng số pretrain có sẵn cho 4 tập (DBLP, CITE, ACM, AMAP) | nhóm tự pretrain |
+| PUBMED, CORAFULL | bản huấn luyện theo batch 2.000 nút | toàn đồ thị |
+| Embedding để chấm | đầu ra khi huấn luyện (đầu vào có nhiễu) | embedding sạch, giữ hai view |
+| Cách lấy điểm | epoch có ACC cao nhất (dùng nhãn) | điểm sau bước cuối; điểm ở epoch tốt nhất báo cáo riêng |
+| Seed | "10 lần với seed khác nhau", không nêu seed | seed 0–9 |
+| Baseline DFCN | số của bài lấy từ DFCN chạy theo cấu hình gốc của DFCN | DFCN chạy cùng lịch và learning rate với DCRN |
+| Môi trường | PyTorch 1.8, RTX 3090 | PyTorch của Kaggle/Colab, T4 hoặc P100; GPU không hoàn toàn tất định |
+
+Các lựa chọn ở những chỗ bài báo không nói rõ (Eq. 5 và 8, cách readout chia nhóm, nhiễu đặc trưng, cách bỏ cạnh, propagation loss) được mô tả trong `docs/formal.md` và `docs/dcrn.md`. Trên DBLP, đầu vào đã giống mã gốc (PCA-50) mà DCRN-A vẫn thấp hơn bài báo nhiều, nên khác biệt về PCA không giải thích được toàn bộ khoảng cách."""
 
 PARAMS = """STUDY = "__STUDY__"
 mode = "formal"  # "formal": chạy thật | "smoke": kiểm tra nhanh 1 seed, 1 epoch | "review": đọc bảng lưu sẵn
@@ -135,6 +159,7 @@ def build(spec, key=""):
     boot = BOOT.replace("__ATTR__", ",\n            run_attributes=run_attributes" if attributes else "")
     cells = [
         md(spec["title"] + "\n\n" + HOW_TO),
+        md(DIFFERENCES),
         md("## Thiết lập\nChỉ cần sửa ô này."),
         code(params),
         code(boot),
