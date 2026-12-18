@@ -15,39 +15,44 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "notebooks" / "kaggle"
 
-HOW_TO = """**Cách chạy trên Kaggle.** *File → Import Notebook* để tải notebook lên; trong *Settings* bật **Internet** và chọn **GPU**; thêm Secret `WANDB_API_KEY` (*Add-ons → Secrets*) hoặc điền vào ô thiết lập; rồi *Run All*. Notebook tự `git clone` nhánh `feat/experiments`, kiểm tra mã băm của `src/`, tải dữ liệu và ghi kết quả vào `/kaggle/working/dcrn/`. Chạy tiếp ở phiên sau: *Save Version*, gắn output đó làm input và đặt `resume_from`. Trên Colab cũng chạy được; kết quả lưu ở `MyDrive/DCRN/`.
+HOW_TO = """**Cách chạy trên Kaggle.** *File → Import Notebook* để tải notebook lên; trong *Settings* bật **Internet** và chọn **GPU**; thêm Secret `WANDB_API_KEY` (*Add-ons → Secrets*) hoặc điền vào ô thiết lập; rồi *Run All*. Notebook tự `git clone` nhánh `feat/experiments`, kiểm tra mã băm của `src/`, tải dữ liệu và ghi kết quả vào `/kaggle/working/dcrn/aligned-v1/`. Chạy tiếp ở phiên sau: *Save Version*, gắn output đó làm input và đặt `resume_from`. Trên Colab cũng chạy được; kết quả lưu ở `MyDrive/DCRN/`.
 
-**Như bài báo.** Mỗi mô hình chạy 10 lần (seed 0–9), báo cáo trung bình ± độ lệch chuẩn. Trong cùng một seed mọi mô hình dùng chung checkpoint pretrain, và mô hình đã chạy ở notebook khác được dùng lại. Mục *Khác với bài báo và mã gốc* bên dưới liệt kê những chỗ chưa giống.
+**Như bài báo.** Mỗi mô hình chạy 10 lần (seed 0–9), báo cáo trung bình ± độ lệch chuẩn. Mỗi tập pretrain một lần (như mã gốc), mọi mô hình và seed dùng chung checkpoint đó; seed quyết định tâm K-means ban đầu, nhiễu đặc trưng và K-means khi chấm. Mô hình đã chạy ở notebook khác được dùng lại.
 
-**Độ đo.** Có nhãn thật: ACC (ghép Hungarian), NMI, ARI, kèm macro F1 như bài báo. Không cần nhãn, trên embedding cuối: Silhouette, Davies–Bouldin, Calinski–Harabasz. Điểm *chính thức* là sau bước fine-tune cuối. Điểm ở *epoch tốt nhất* (chấm mỗi `best_every` bước, PUBMED và CORAFULL mỗi `best_every_large` bước, giữ mốc có ACC cao nhất, như mã gốc của tác giả) dùng nhãn để chọn nên lạc quan, chỉ để so với bài báo.
+**Độ đo.** Có nhãn thật: ACC (ghép Hungarian), NMI, ARI, kèm macro F1 như bài báo. Không cần nhãn, trên embedding cuối: Silhouette, Davies–Bouldin, Calinski–Harabasz. Điểm *chính thức* là K-means sau epoch fine-tune thứ 400, như bài báo. Điểm ở *epoch tốt nhất* (chấm mỗi `best_every` epoch, PUBMED và CORAFULL mỗi `best_every_large` epoch, giữ mốc có ACC cao nhất, như mã gốc của tác giả) dùng nhãn để chọn nên lạc quan, chỉ để so với bài báo.
 
-Code nằm ở `scripts/notebook_kit.py` và `scripts/best_epoch.py`; huấn luyện là `scripts.formal` của pipeline."""
+Code nằm ở `scripts/best_epoch.py` (cài DCRN) và `scripts/notebook_kit.py` (chạy, bảng, biểu đồ). Notebook 01 dùng pipeline frozen riêng và không bị ảnh hưởng."""
 
-DIFFERENCES = """## Khác với bài báo và mã gốc
-Đối chiếu với `paper/DCRN.pdf` và mã gốc của tác giả ([yueliu1999/DCRN, commit 189f6f3](https://github.com/yueliu1999/DCRN/tree/189f6f3)). Pipeline giữ nguyên các điểm khác này; cần nêu khi so sánh với số của bài báo.
+DIFFERENCES = """## Cách cài đặt: theo bài báo, chỗ bài báo im lặng theo mã gốc
+Nhóm tự cài DCRN dựa trên mô tả của `paper/DCRN.pdf`. Ở những chỗ bài báo không nói rõ, nhóm tham khảo mã gốc của tác giả ([yueliu1999/DCRN, commit 189f6f3](https://github.com/yueliu1999/DCRN/tree/189f6f3) và mã pretrain đi kèm trong README) rồi tự viết lại. Cột *Nguồn*: **BB** = bài báo nêu rõ, **MG** = bài báo không nói, theo mã gốc.
 
-**Giống bài báo và mã gốc**
-- Dữ liệu: 6 tập khớp Bảng 2 về số nút, đặc trưng, cạnh và lớp (riêng PUBMED: 44.324 cạnh, Bảng 2 ghi 44.325).
-- Độ đo: ACC và macro F1 sau ghép Hungarian (Munkres), NMI chuẩn hoá `arithmetic`, ARI; K-means 20 lần khởi tạo.
-- Siêu tham số: lr (1e-3 AMAP, 1e-4 DBLP, 5e-5 ACM, 1e-5 CITE/PUBMED/CORAFULL), α (0.1 PUBMED, 0.2 còn lại), λ = 10, γ = 1e3, K = số cụm; pretrain 30 epoch, ghép 100 epoch, 400 bước fine-tune; 10 lần chạy.
-
-**Khác**
-
-| Điểm | Mã gốc của tác giả | Pipeline của nhóm |
+| Điểm | Cài đặt | Nguồn |
 |---|---|---|
-| PCA đầu vào | DBLP 50 chiều; ACM, CITE, AMAP 100 chiều | DBLP 50 chiều; ACM, CITE, AMAP giữ thuộc tính gốc |
-| Chuẩn hoá đồ thị (IGAE, tái tạo) | theo hàng, có self-loop | đối xứng, có self-loop |
-| Trọng số pretrain | trọng số pretrain có sẵn cho 4 tập (DBLP, CITE, ACM, AMAP) | nhóm tự pretrain |
-| PUBMED, CORAFULL | bản huấn luyện theo batch 2.000 nút | toàn đồ thị, nên rất chậm (xem bên dưới) |
-| Embedding để chấm | đầu ra khi huấn luyện (đầu vào có nhiễu) | embedding sạch, giữ hai view |
-| Cách lấy điểm | epoch có ACC cao nhất (dùng nhãn) | điểm sau bước cuối; điểm ở epoch tốt nhất báo cáo riêng |
-| Seed | "10 lần với seed khác nhau", không nêu seed | seed 0–9 |
-| Baseline DFCN | số của bài lấy từ DFCN chạy theo cấu hình gốc của DFCN | DFCN chạy cùng lịch và learning rate với DCRN |
-| Môi trường | PyTorch 1.8, RTX 3090 | PyTorch của Kaggle/Colab, T4 hoặc P100; GPU không hoàn toàn tất định |
+| Thuộc tính đầu vào | PCA 50 chiều (DBLP), 100 chiều (các tập khác, cả Wiki) | MG |
+| Ã | D⁻¹(A + I), chuẩn hoá theo hàng; dùng cho IGAE, mục tiêu tái tạo và L_R | BB |
+| Pretrain AE | 100 epoch, batch 256, lr 1e-3, loss 10·MSE(X̂, X) | MG |
+| Pretrain IGAE | 50 epoch, toàn đồ thị, trên A thô như mã gốc, MSE(Ẑ, AX) + 0.1·MSE(Â, A) | MG |
+| Pretrain chung | 100 epoch; MSE(X̂, X) + 0.1·MSE(Ẑ, ÃX) + 0.01·MSE(Â, Ã) + 0.1·MSE(Z_AE, Z_IGAE) | BB (số epoch), MG (hệ số) |
+| Seed của pretrain | pretrain một lần mỗi tập (seed 1), seed 0–9 chỉ dùng cho fine-tune | MG |
+| Nhiễu đặc trưng | X ⊙ N, N ~ N(1, 0.1), hai lần rút độc lập mỗi epoch | BB |
+| Bỏ cạnh | cosine trên embedding IGAE sạch; mỗi nút bỏ liên kết tới round(0.1·N) nút ít tương đồng nhất (xem ghi chú dưới bảng) | BB (cosine), MG (cách chọn) |
+| Aᵐ | D^-½(A ⊙ M + I)D^-½ | BB |
+| Aᵈ | PPR trên D^-½(A + I)D^-½, α = 0.2 (0.1 với PUBMED) | BB |
+| Hai view | (X̃, Aᵐ) và (X̃, Aᵈ), cùng một encoder; Z = ½(Z^v1 + Z^v2) | BB |
+| L_N, L_F | trên embedding của từng view; trung bình (S_ii − 1)² + trung bình S_ij² ngoài đường chéo | BB (đối tượng), MG (hệ số) |
+| Readout | K khối nút liên tiếp, khối cuối nhận phần dư; K = số cụm | BB (K), MG (cách chia) |
+| L_R | JSD(Z, ÃZ) trên Z hợp nhất | BB |
+| Decoder khi fine-tune | chạy trên Aᵈ | MG |
+| L_REC, L_KL | MSE(X̂, X) + MSE(Ẑ, ÃX) + 0.1·MSE(Â, Ã); KL kiểu DFCN | BB (theo DFCN), MG (hệ số 0.1) |
+| Tổng loss, lịch | L_N + L_F + γL_R + L_REC + λL_KL; γ = 1e3, λ = 10; Adam; 400 epoch; lr 1e-3 AMAP, 1e-4 DBLP, 5e-5 ACM, 1e-5 CITE/PUBMED/CORAFULL | BB |
+| Điểm chính thức | K-means (20 lần khởi tạo) trên Z của lượt huấn luyện thứ 400 | BB (thời điểm), MG (embedding) |
+| Điểm "tốt nhất" | epoch có ACC cao nhất, báo cáo riêng | MG |
 
-Các lựa chọn ở những chỗ bài báo không nói rõ (Eq. 5 và 8, cách readout chia nhóm, nhiễu đặc trưng, cách bỏ cạnh, propagation loss) được mô tả trong `docs/formal.md` và `docs/dcrn.md`. Trên DBLP, đầu vào đã giống mã gốc (PCA-50) mà DCRN-A vẫn thấp hơn bài báo nhiều, nên khác biệt về PCA không giải thích được toàn bộ khoảng cách.
+**Ghi chú về bỏ cạnh.** Cách chọn của mã gốc xét 10% *số nút* ít tương đồng nhất với mỗi nút, mà hàng xóm của một nút hầu như không rơi vào nhóm đó. Sau khi pretrain đủ lịch (seed 0, CPU), cách này bỏ 0/7.056 liên kết trên DBLP, 0/9.104 trên CITE và 1/26.256 trên ACM, nên Aᵐ gần như trùng Ã đối xứng và view thứ nhất chỉ khác view gốc ở nhiễu đặc trưng. Bài báo viết "the lowest 10% linkage relation would be manually removed", có thể hiểu là bỏ 10% số cạnh; nhóm giữ cách của mã gốc. Số liên kết thực sự bị bỏ ghi ở trường `links_removed` trong file kết quả của từng mô hình.
 
-**PUBMED và CORAFULL không chạy mặc định.** Bài báo báo cáo Bảng 4 và Hình 5 trên 6 tập, nhưng tác giả huấn luyện hai tập này theo batch 2.000 nút, còn pipeline huấn luyện trên toàn đồ thị (khoảng 20.000 nút). Trên GPU Kaggle, một seed đo được khoảng 40 phút cho 4 mô hình trên PUBMED và khoảng 4,7 giờ trên CORAFULL, so với khoảng 20 phút cho cả DBLP, CITE, ACM, AMAP. Vì vậy notebook 02 và 03 mặc định chạy 4 tập (02 khoảng 3,5 giờ cho 10 seed) và bảng so sánh với bài báo chỉ gồm các tập đã chạy. Muốn chạy thêm, thêm `"pubmed"` hoặc `"corafull"` vào `datasets` ở phiên riêng; hai tập này chấm epoch tốt nhất mỗi `best_every_large` = 50 bước. Kết quả trên hai tập này vẫn khác cách tác giả huấn luyện."""
+**Còn khác mã gốc** (bài báo nêu rõ nên theo bài báo): mã gốc chuẩn hoá Aᵐ theo hàng, tính L_N và L_F riêng cho nhánh AE và IGAE với trọng số theo tập, tính L_R trên các lớp IGAE, và do thứ tự tham số khi gọi hàm, view đầu tiên thực ra dùng Aᵈ. Ngoài ra mã gốc chạy PyTorch 1.8 trên RTX 3090, dùng trọng số pretrain có sẵn và chọn epoch tốt nhất bằng nhãn. Mã gốc chạy lại trong notebook 02 (mục 4) để so trực tiếp.
+
+**PUBMED và CORAFULL không chạy mặc định.** Tác giả huấn luyện hai tập này theo batch 2.000 nút; bản của nhóm chạy trên toàn đồ thị (khoảng 20.000 nút), nên rất chậm và tốn bộ nhớ. Notebook 02 và 03 mặc định chạy 4 tập; muốn chạy thêm, thêm `"pubmed"` hoặc `"corafull"` vào `datasets` ở phiên riêng."""
 
 PARAMS = """STUDY = "__STUDY__"
 mode = "formal"  # "formal": chạy thật | "smoke": kiểm tra nhanh 1 seed, 1 epoch | "review": đọc bảng lưu sẵn
@@ -115,7 +120,7 @@ NOTEBOOKS = {
 | Baseline-P | Baseline-P | ✓ | | một view |
 | Baseline-D | Baseline-D | | ✓ | hai view bị biến dạng |
 | DCRN-A | Baseline-P-D | ✓ | ✓ | hai view bị biến dạng |""",
-        notes="""Gợi ý: thứ tự ACC trong bài là Baseline < Baseline-P < Baseline-D ≤ Baseline-P-D trên mọi tập; đối chiếu bảng mức tăng ở trên. `docs/formal.md` (mục *Where the DBLP gap appears*) đã phân tích phần thiếu hụt của DCRN-A trên DBLP. Nguồn sai lệch còn mở: chi tiết backbone DFCN, cách hiểu Eq. 5 và 8, cách chia nhóm của readout, pretrain tự làm, tính không tất định trên GPU.""",
+        notes="""Gợi ý: thứ tự ACC trong bài là Baseline < Baseline-P < Baseline-D ≤ Baseline-P-D trên mọi tập; đối chiếu bảng mức tăng ở trên. So thêm với mã gốc ở mục 4. Nguồn sai lệch còn mở: những chỗ nhóm theo bài báo mà mã gốc làm khác (bảng *Cách cài đặt*), pretrain tự làm, phiên bản thư viện và tính không tất định trên GPU.""",
     ),
     "03_ablation_fig5.ipynb": dict(
         study="dual", datasets=ABLATION,
@@ -131,20 +136,22 @@ Tách hai nhánh của DICR: **S** (mức mẫu, $\\mathcal L_N$) và **F** (m�
 | Baseline-D | Baseline-F-S | ✓ | ✓ |
 
 Hình 5 không in số liệu. Giá trị để so: Baseline và Baseline-F-S lấy từ Bảng 4; Baseline-S chỉ có ACC trên DBLP ≈ 76.00 + 3.60 (văn bản ghi "3.60% accuracy improvement", giả định là điểm %); Baseline-F không có số.""",
-        notes="""Gợi ý: so độ lớn đóng góp của $\\mathcal L_N$ và $\\mathcal L_F$ và đối chiếu bảng nhận định ở trên; liên hệ với cách chia nhóm của readout $\\mathcal R$ (bài báo không mô tả rõ, xem `docs/dcrn.md`).""",
+        notes="""Gợi ý: so độ lớn đóng góp của $\\mathcal L_N$ và $\\mathcal L_F$ và đối chiếu bảng nhận định ở trên; liên hệ với cách chia nhóm của readout $\\mathcal R$ (bài báo không mô tả rõ; nhóm theo mã gốc, xem bảng *Cách cài đặt*).""",
     ),
     "04_custom_ablation.ipynb": dict(
         study="custom", datasets=["dblp", "acm"],
         title="""# Thực nghiệm 4: Bỏ cạnh theo độ tương đồng hay ngẫu nhiên (ablation tự thiết kế)
 
-Graph Distortion Module bỏ 10% cạnh có hai đầu mút ít tương đồng nhất (Eq. 2). Tiêu chí này có quan trọng không, hay bỏ ngẫu nhiên 10% cạnh cũng đủ? **DCRN-A** bỏ theo độ tương đồng như bài báo; **Random-10** bỏ ngẫu nhiên cùng số cạnh. Phần còn lại giữ nguyên, hai mô hình dùng chung checkpoint trong từng seed. Dữ liệu: DBLP (thưa, 3.528 cạnh) và ACM (dày hơn, 13.128 cạnh). Bài báo không thử bỏ ngẫu nhiên, nên chỉ DCRN-A có giá trị để so.""",
-        notes="""Gợi ý: nếu bỏ ngẫu nhiên ngang bỏ theo độ tương đồng, lợi ích của $A^m$ đến từ bản thân việc nhiễu cấu trúc chứ không phải từ tiêu chí. Liên hệ với mật độ đồ thị và số nút bị cô lập sau khi bỏ cạnh (`docs/formal.md`, mục *What the edge ablation measures*).""",
+Graph Distortion Module bỏ các liên kết ít tương đồng nhất theo cosine (Eq. 2): với mỗi nút, bỏ liên kết tới 10% số nút ít tương đồng nhất, như mã gốc. Tiêu chí này có quan trọng không, hay bỏ ngẫu nhiên cũng đủ? **DCRN-A** bỏ theo độ tương đồng; **Random-10** bỏ ngẫu nhiên đúng số liên kết đó. Phần còn lại giữ nguyên, hai mô hình dùng chung checkpoint pretrain và tâm cụm ban đầu trong từng seed. Dữ liệu: DBLP (thưa, 3.528 cạnh) và ACM (dày hơn, 13.128 cạnh). Bài báo không thử bỏ ngẫu nhiên, nên chỉ DCRN-A có giá trị để so.
+
+**Lưu ý trước khi chạy.** Kiểm tra trên seed 0 cho thấy cách bỏ cạnh của mã gốc gần như không bỏ liên kết nào (DBLP 0/7.056, ACM 1/26.256; xem mục *Cách cài đặt*). Khi đó Random-10 cũng bỏ đúng số liên kết ấy, nên hai mô hình gần như trùng nhau. Kết quả của thực nghiệm này chủ yếu cho thấy Aᵐ của mã gốc không tạo ra biến dạng cấu trúc; đọc cùng trường `links_removed`.""",
+        notes="""Gợi ý: nếu bỏ ngẫu nhiên ngang bỏ theo độ tương đồng, lợi ích của $A^m$ đến từ bản thân việc nhiễu cấu trúc chứ không phải từ tiêu chí. Liên hệ với mật độ đồ thị và số liên kết thực sự bị bỏ (trường `links_removed` trong file kết quả của từng mô hình).""",
     ),
     "05_new_dataset.ipynb": dict(
         study="wiki", datasets=["wiki"], attributes=True,
         title="""# Thực nghiệm 5: Tập dữ liệu mới Wiki
 
-Wiki (2.405 nút, 4.973 đặc trưng, 11.596 cạnh, 17 lớp) không có trong bài báo. Dùng lại cấu hình của DBLP (lr 1e-4, α = 0.2), thuộc tính gốc và K = 17, không tinh chỉnh. So DCRN-A với DFCN và với K-means trên thuộc tính gốc. Các lớp không cân bằng, nên đọc macro F1 cùng với ACC, NMI, ARI.""",
+Wiki (2.405 nút, 4.973 đặc trưng, 11.596 cạnh, 17 lớp) không có trong bài báo. Dùng lại cấu hình của DBLP (lr 1e-4, α = 0.2), PCA 100 chiều như các tập khác và K = 17, không tinh chỉnh. So DCRN-A với DFCN và với K-means trên thuộc tính gốc. Các lớp không cân bằng, nên đọc macro F1 cùng với ACC, NMI, ARI.""",
         notes="""Gợi ý: DCRN-A có vượt DFCN và K-means không; so ACC với macro F1 vì lớp không cân bằng; với 17 cụm readout chia nhóm khoảng 140 nút, $\\mathcal L_F$ còn mang thông tin không; learning rate chưa tinh chỉnh làm hạn chế kết luận. Trích kết quả đã công bố của các phương pháp khác trên Wiki làm mốc tham chiếu, kèm nguồn.""",
     ),
 }

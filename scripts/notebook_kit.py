@@ -3,7 +3,7 @@
 Notebook chỉ đặt tham số rồi gọi:
 
     s = Session("paper", mode="formal", datasets=[...], ...)
-    s.train()          # chạy scripts.best_epoch (= scripts.formal + chấm thêm epoch tốt nhất)
+    s.train()          # chạy scripts.best_epoch (DCRN theo bài báo, chỗ bài báo im lặng theo mã gốc)
     s.show_final()     # kết quả cuối
     s.show_paper()     # so sánh với bài báo (điểm chính thức và epoch tốt nhất)
     s.train_authors()  # notebook 02: chạy mã gốc của tác giả (with_authors=True)
@@ -11,7 +11,8 @@ Notebook chỉ đặt tham số rồi gọi:
     s.show_analysis()  # phân tích sơ bộ
     s.sync_tables()    # đưa các bảng tổng hợp lên W&B
 
-Không có gì trong file này ảnh hưởng tới huấn luyện: điểm chính thức vẫn do scripts.formal tính.
+Không có gì trong file này ảnh hưởng tới huấn luyện: điểm do scripts.best_epoch tính. Notebook 01
+không dùng file này; nó chạy scripts.formal của pipeline frozen.
 """
 
 import json
@@ -29,6 +30,7 @@ import numpy as np
 import pandas as pd
 from IPython.display import Markdown, display
 
+from scripts.best_epoch import PIPELINE
 from scripts.formal import FROZEN, STUDIES, runner
 from src.data.download import PROJECT
 
@@ -473,7 +475,7 @@ class Session:
         if sys.version_info < (3, 11):
             raise RuntimeError("Pipeline cần Python 3.11 trở lên.")
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        tag = FROZEN[:12]
+        tag = PIPELINE
         if self.kaggle:
             self.out = Path("/kaggle/working/dcrn") / tag / f"{self.device}-{torch.__version__}"
         elif self.colab:
@@ -566,7 +568,7 @@ class Session:
                  BEST_EVERY=str(self.best_every), BEST_EVERY_LARGE=str(self.best_every_large))
         if self.mode == "formal" and self.run_attributes:
             self.run("-m", "scripts.attribute_control", "--datasets", *self.datasets, "--output", self.out)
-            self.run("-m", "scripts.formal", "--summarize", "--output", self.out)
+            self.run("-m", "scripts.best_epoch", "--summarize", "--output", self.out)
         saved = self.out / "runs/smoke/endpoints.csv" if self.mode == "smoke" else self.out / f"{self.study}.csv"
         print(f"Đã lưu kết quả ở {saved}. Log đầy đủ: {self.out / 'logs' / (self.study + '.log')}")
         self.loaded = False
@@ -1056,13 +1058,13 @@ class Session:
 
     # ------------------------------------------------------------------ W&B
     def sync_tables(self):
-        """Upload the summary tables to W&B with scripts.tracking_snapshot.
+        """Upload the summary tables to W&B with scripts.best_epoch --snapshot.
 
         Returns:
             None. Does nothing outside formal mode or when syncing is disabled.
         """
         if self.upload and self.sync_summary_tables:
-            self.run("-m", "scripts.tracking_snapshot", "--output", self.out, "--wandb-online")
+            self.run("-m", "scripts.best_epoch", "--snapshot", "--output", self.out, "--wandb-online")
             entity = self.env.get("WANDB_ENTITY", "").strip() or runner.WANDB_ENTITY
             project = self.env.get("WANDB_PROJECT", "").strip() or runner.WANDB_PROJECT
             print(f"Đã đưa các bảng tổng hợp lên https://wandb.ai/{entity}/{project}")
