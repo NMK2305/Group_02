@@ -1,0 +1,181 @@
+"""Sinh các notebook gọn trong notebooks/kaggle; toàn bộ logic nằm ở scripts/notebook_kit.py.
+
+    python -m scripts.make_kaggle_notebooks
+    python -m scripts.make_kaggle_notebooks --with-key-dir notebooks/kaggle/local   # cần biến môi trường WANDB_API_KEY
+
+Bản thường để ô WANDB_API_KEY trống (an toàn để commit). Với --with-key-dir, sinh thêm một bản có điền
+key vào thư mục đó; thư mục này phải nằm ngoài git (ví dụ thêm vào .git/info/exclude).
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "notebooks" / "kaggle"
+
+HOW_TO = """**Cách chạy trên Kaggle.** *File → Import Notebook* để tải notebook lên; trong *Settings* bật **Internet** và chọn **GPU**; thêm Secret `WANDB_API_KEY` (*Add-ons → Secrets*) hoặc điền vào ô thiết lập; rồi *Run All*. Notebook tự `git clone` nhánh `feat/experiments`, kiểm tra mã băm của `src/`, tải dữ liệu và ghi kết quả vào `/kaggle/working/dcrn/`. Chạy tiếp ở phiên sau: *Save Version*, gắn output đó làm input và đặt `resume_from`. Trên Colab cũng chạy được; kết quả lưu ở `MyDrive/DCRN/`.
+
+**Như bài báo.** Mỗi mô hình chạy 10 lần (seed 0–9), báo cáo trung bình ± độ lệch chuẩn, trên đúng các tập dữ liệu của bài. Hai điểm khác đã biết của pipeline: PUBMED có 44.324 cạnh (Bảng 2 ghi 44.325), DBLP được giảm còn 50 chiều bằng PCA (theo DFCN). Trong cùng một seed mọi mô hình dùng chung checkpoint pretrain, và mô hình đã chạy ở notebook khác được dùng lại.
+
+**Độ đo.** Có nhãn thật: ACC (ghép Hungarian), NMI, ARI, kèm macro F1 như bài báo. Không cần nhãn, trên embedding cuối: Silhouette, Davies–Bouldin, Calinski–Harabasz. Điểm *chính thức* là sau bước fine-tune cuối. Điểm ở *epoch tốt nhất* (chấm mỗi `best_every` bước, giữ mốc có ACC cao nhất, như mã gốc của tác giả) dùng nhãn để chọn nên lạc quan, chỉ để so với bài báo.
+
+Code nằm ở `scripts/notebook_kit.py` và `scripts/best_epoch.py`; huấn luyện là `scripts.formal` của pipeline."""
+
+PARAMS = """STUDY = "__STUDY__"
+mode = "formal"  # "formal": chạy thật | "smoke": kiểm tra nhanh 1 seed, 1 epoch | "review": đọc bảng lưu sẵn
+datasets = __DATASETS__  # chọn trong: __ALLOWED__
+first_seed = 0
+last_seed = 9  # tính cả last_seed; bài báo chạy 10 lần (seed 0–9)
+best_every = 10  # chấm thêm K-means mỗi best_every bước để báo cáo epoch tốt nhất
+__EXTRA__
+WANDB_API_KEY = "__KEY__"  # hoặc để trống và dùng Secret tên WANDB_API_KEY; đừng commit khi có key
+WANDB_ENTITY = ""  # để trống: entity mặc định của pipeline
+WANDB_PROJECT = ""  # để trống: dcrn-reproduction
+sync_wandb = True  # formal: đưa từng run và bảng tổng hợp lên W&B (bắt buộc có key)
+sync_summary_tables = True
+
+repo_url = "https://github.com/eiwik1402/clustering.git"
+branch = "feat/experiments"
+resume_from = ""  # Kaggle: thư mục output của phiên trước, có chứa runs/
+save_to_drive = True  # Colab: lưu kết quả vào MyDrive/DCRN"""
+
+BOOT = """import os, subprocess, sys
+from pathlib import Path
+
+root = next((p for p in [Path.cwd(), *Path.cwd().parents] if (p / "scripts/notebook_kit.py").exists()), None)
+if root is None:
+    base = Path("/kaggle/working") if Path("/kaggle/working").exists() else Path("/content") if "google.colab" in sys.modules else Path.home() / "dcrn-experiments"
+    root = base / "clustering"
+    if (root / ".git").exists():
+        subprocess.run(["git", "-C", str(root), "fetch", "-q", "--depth", "1", "origin", branch], check=True)
+        subprocess.run(["git", "-C", str(root), "checkout", "-q", "-B", branch, "FETCH_HEAD"], check=True)
+    else:
+        root.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "clone", "-q", "-c", "core.autocrlf=false", "--depth", "1", "--branch", branch,
+                        repo_url, str(root)], check=True)
+os.chdir(root)
+sys.path.insert(0, str(root))
+from scripts.notebook_kit import Session
+
+s = Session(STUDY, mode=os.environ.get("DCRN_MODE", mode), datasets=datasets, first_seed=first_seed,
+            last_seed=last_seed, best_every=best_every, wandb_api_key=WANDB_API_KEY, wandb_entity=WANDB_ENTITY,
+            wandb_project=WANDB_PROJECT, sync_wandb=sync_wandb, sync_summary_tables=sync_summary_tables,
+            resume_from=resume_from, save_to_drive=save_to_drive__ATTR__)"""
+
+ABLATION = ["dblp", "cite", "acm", "amap", "pubmed", "corafull"]
+
+NOTEBOOKS = {
+    "02_ablation_table4.ipynb": dict(
+        study="paper", datasets=ABLATION,
+        title="""# Thực nghiệm 2: Ablation DICR và Propagated Regularization (Bảng 4)
+
+Đo đóng góp của **D** (Dual Information Correlation Reduction, $\\mathcal L_N + \\mathcal L_F$) và **P** (propagated regularization, $\\gamma\\mathcal L_R$).
+
+| Pipeline | Bảng 4 | $\\gamma\\mathcal L_R$ | $\\mathcal L_N + \\mathcal L_F$ | View |
+|---|---|---|---|---|
+| DFCN | Baseline | | | một view |
+| Baseline-P | Baseline-P | ✓ | | một view |
+| Baseline-D | Baseline-D | | ✓ | hai view bị biến dạng |
+| DCRN-A | Baseline-P-D | ✓ | ✓ | hai view bị biến dạng |""",
+        notes="""Gợi ý: thứ tự ACC trong bài là Baseline < Baseline-P < Baseline-D ≤ Baseline-P-D trên mọi tập; đối chiếu bảng mức tăng ở trên. `docs/formal.md` (mục *Where the DBLP gap appears*) đã phân tích phần thiếu hụt của DCRN-A trên DBLP. Nguồn sai lệch còn mở: chi tiết backbone DFCN, cách hiểu Eq. 5 và 8, cách chia nhóm của readout, pretrain tự làm, tính không tất định trên GPU.""",
+    ),
+    "03_ablation_fig5.ipynb": dict(
+        study="dual", datasets=ABLATION,
+        title="""# Thực nghiệm 3: Giảm tương quan mức mẫu và mức đặc trưng (Hình 5)
+
+Tách hai nhánh của DICR: **S** (mức mẫu, $\\mathcal L_N$) và **F** (mức đặc trưng, $\\mathcal L_F$). Không biến thể nào dùng $\\mathcal L_R$.
+
+| Pipeline | Hình 5 | $\\mathcal L_N$ | $\\mathcal L_F$ |
+|---|---|---|---|
+| DFCN | Baseline | | |
+| Baseline-F | Baseline-F | | ✓ |
+| Baseline-S | Baseline-S | ✓ | |
+| Baseline-D | Baseline-F-S | ✓ | ✓ |
+
+Hình 5 không in số liệu. Giá trị để so: Baseline và Baseline-F-S lấy từ Bảng 4; Baseline-S chỉ có ACC trên DBLP ≈ 76.00 + 3.60 (văn bản ghi "3.60% accuracy improvement", giả định là điểm %); Baseline-F không có số.""",
+        notes="""Gợi ý: so độ lớn đóng góp của $\\mathcal L_N$ và $\\mathcal L_F$ và đối chiếu bảng nhận định ở trên; liên hệ với cách chia nhóm của readout $\\mathcal R$ (bài báo không mô tả rõ, xem `docs/dcrn.md`).""",
+    ),
+    "04_custom_ablation.ipynb": dict(
+        study="custom", datasets=["dblp", "acm"],
+        title="""# Thực nghiệm 4: Bỏ cạnh theo độ tương đồng hay ngẫu nhiên (ablation tự thiết kế)
+
+Graph Distortion Module bỏ 10% cạnh có hai đầu mút ít tương đồng nhất (Eq. 2). Tiêu chí này có quan trọng không, hay bỏ ngẫu nhiên 10% cạnh cũng đủ? **DCRN-A** bỏ theo độ tương đồng như bài báo; **Random-10** bỏ ngẫu nhiên cùng số cạnh. Phần còn lại giữ nguyên, hai mô hình dùng chung checkpoint trong từng seed. Dữ liệu: DBLP (thưa, 3.528 cạnh) và ACM (dày hơn, 13.128 cạnh). Bài báo không thử bỏ ngẫu nhiên, nên chỉ DCRN-A có giá trị để so.""",
+        notes="""Gợi ý: nếu bỏ ngẫu nhiên ngang bỏ theo độ tương đồng, lợi ích của $A^m$ đến từ bản thân việc nhiễu cấu trúc chứ không phải từ tiêu chí. Liên hệ với mật độ đồ thị và số nút bị cô lập sau khi bỏ cạnh (`docs/formal.md`, mục *What the edge ablation measures*).""",
+    ),
+    "05_new_dataset.ipynb": dict(
+        study="wiki", datasets=["wiki"], attributes=True,
+        title="""# Thực nghiệm 5: Tập dữ liệu mới Wiki
+
+Wiki (2.405 nút, 4.973 đặc trưng, 11.596 cạnh, 17 lớp) không có trong bài báo. Dùng lại cấu hình của DBLP (lr 1e-4, α = 0.2), thuộc tính gốc và K = 17, không tinh chỉnh. So DCRN-A với DFCN và với K-means trên thuộc tính gốc. Các lớp không cân bằng, nên đọc macro F1 cùng với ACC, NMI, ARI.""",
+        notes="""Gợi ý: DCRN-A có vượt DFCN và K-means không; so ACC với macro F1 vì lớp không cân bằng; với 17 cụm readout chia nhóm khoảng 140 nút, $\\mathcal L_F$ còn mang thông tin không; learning rate chưa tinh chỉnh làm hạn chế kết luận. Trích kết quả đã công bố của các phương pháp khác trên Wiki làm mốc tham chiếu, kèm nguồn.""",
+    ),
+}
+
+
+def md(text):
+    return {"cell_type": "markdown", "metadata": {}, "source": text.strip("\n").splitlines(keepends=True)}
+
+
+def code(text):
+    return {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [],
+            "source": text.strip("\n").splitlines(keepends=True)}
+
+
+def build(spec, key=""):
+    from scripts.formal import STUDIES
+
+    allowed = STUDIES[spec["study"]][0]
+    attributes = spec.get("attributes")
+    params = (PARAMS.replace("__STUDY__", spec["study"]).replace("__DATASETS__", repr(spec["datasets"]))
+              .replace("__ALLOWED__", ", ".join(allowed)).replace("__KEY__", key)
+              .replace("__EXTRA__", "run_attributes = False  # formal: thêm đối chứng K-means trên thuộc tính gốc (10 seed, CPU)\n"
+                       if attributes else ""))
+    boot = BOOT.replace("__ATTR__", ",\n            run_attributes=run_attributes" if attributes else "")
+    cells = [
+        md(spec["title"] + "\n\n" + HOW_TO),
+        md("## Thiết lập\nChỉ cần sửa ô này."),
+        code(params),
+        code(boot),
+        md("## 1. Huấn luyện\nMỗi mô hình chạy xong in một dòng: điểm chính thức và điểm ở epoch tốt nhất. Mô hình đã có kết quả được bỏ qua; log đầy đủ ở `out/logs/`."),
+        code("s.train()"),
+        md("## 2. Kết quả cuối\nĐiểm chính thức sau bước fine-tune cuối: trung bình ± độ lệch chuẩn (%) qua các seed, `n` là số seed; kèm độ đo không cần nhãn."),
+        code("s.show_final()"),
+        md("## 3. So sánh với bài báo\nChênh lệch = nhóm − bài báo (điểm %); độ lệch tương đối = chênh lệch / bài báo × 100; đọc kèm cột `n`. Sau đó là điểm ở epoch tốt nhất (lạc quan, như mã gốc của tác giả) cạnh điểm chính thức và so với bài báo."),
+        code("s.show_paper()"),
+        md("## 4. Phân tích sơ bộ\nThay đổi theo cặp trong cùng seed (cùng checkpoint), `thắng (ACC)` là số seed model có ACC cao hơn reference; ACC trung bình theo bước fine-tune."),
+        code("s.show_analysis()"),
+        md("### Nhận xét\nĐiền sau khi có kết quả. " + spec["notes"]),
+        md("## 5. Đưa bảng tổng hợp lên W&B"),
+        code("s.sync_tables()"),
+    ]
+    return {"cells": cells,
+            "metadata": {"accelerator": "GPU", "colab": {"provenance": []},
+                         "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+                         "language_info": {"name": "python"}},
+            "nbformat": 4, "nbformat_minor": 0}
+
+
+def write(folder, key=""):
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, spec in NOTEBOOKS.items():
+        text = json.dumps(build(spec, key), ensure_ascii=False, indent=1) + "\n"
+        (folder / name).write_text(text, encoding="utf-8", newline="\n")
+    print("Đã ghi", len(NOTEBOOKS), "notebook vào", folder)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--with-key-dir", type=Path, help="thêm một bản có điền WANDB_API_KEY (lấy từ biến môi trường)")
+    args = parser.parse_args()
+    write(OUT)
+    if args.with_key_dir:
+        key = os.environ.get("WANDB_API_KEY", "").strip()
+        if not key:
+            raise SystemExit("Đặt biến môi trường WANDB_API_KEY trước.")
+        write(args.with_key_dir, key)
+
+
+if __name__ == "__main__":
+    main()
