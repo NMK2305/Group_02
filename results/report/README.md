@@ -15,33 +15,36 @@ the tables requires no W&B login.
 
 [Additional seeds](additional_seeds.csv) preserves 52 more W&B endpoints from the experiments branch.
 Notebook 04 adds seeds 8 and 9 for each of four correlations and four graphs. The checkpoint for each graph matches seeds 0–7.
-Notebook 08 evaluates DFCN and DCRN-A with PCA-100 and one shared Wiki checkpoint over ten seeds. The report tables keep the original eight-seed correlation comparison and per-seed Wiki protocol.
+Notebook 08 evaluates DFCN and DCRN-A with PCA-100 and one shared Wiki checkpoint over ten seeds. Notebook 00 uses the same ten-seed correlation and shared Wiki results as notebooks 04 and 08.
 
-## Selecting the rows
+## Report sources
 
-- The propagation study has 160 runs, four configurations on four graphs with ten seeds each.
-  The six view runs pair with the propagation study DCRN-A runs on DBLP and AMAP for seeds 0–2.
-  The epoch selection table uses the final and best ACC of the 40 DCRN-A runs in the propagation study and the 40 authors’ runs. Label-selected maxima are diagnostic.
-- The correlation study has 128 runs, using the eight matched seeds 0–7 for all four graphs and
-  all four variants. Its checkpoints differ from the propagation study. Keep the two studies separate.
-- The edge study has 80 runs. Edge-10 and Random-E10 must remove the same
-  number of directed entries. Each undirected edge counts twice.
-- Wiki has 20 neural endpoints matched by seed and checkpoint and ten local
-  K-means runs. Those controls average 31.28% ACC. The archived scores cover
-  external metrics. Reconstructing the internal metrics and training curve
-  requires embeddings, assignments and evaluation histories absent here.
+The two branches share earlier commits. The table distinguishes where the results were archived from the code revision recorded at training time.
 
-The notebooks compute percentage means and population standard deviations,
-then round for display. Paired changes are model minus reference in percentage
-points, with ties excluded from wins. Paper comparisons use the original
-[Table 3](../../configs/table3.csv) and [Table 4](../../configs/paper_scores.csv)
-references. Signed gaps and absolute relative errors use unrounded means.
+| Report | Notebook | Experiment and evidence |
+| --- | --- | --- |
+| VII–VIII | 01 | The original benchmark archive comes from `feat/full-baselines` at `9463bca`. The neural runs record `048229e`, an ancestor of both branches. |
+| IX | 02 | The AMAP controls and interventions are in `feat/full-baselines` at `5bfb1a5`. |
+| X–XI | 03 | [Propagation and authors’ runs](https://github.com/eiwik1402/clustering/blob/824d7fd/notebooks/kaggle/02_ablation_dicr.ipynb) on `feat/experiments`. The 160 propagation runs record `50434e9`. The six view-specific runs record `eae9382`. Compare view-specific results only on seeds 0–2. The 40 authors’ GPU runs use the separate published implementation. |
+| XII | 04 | [SCR and FCR](https://github.com/eiwik1402/clustering/blob/824d7fd/notebooks/kaggle/03_ablation_scr_fcr.ipynb) on `feat/experiments`, run revision `eae9382`. Combine 128 original rows and 32 additional rows to cover seeds 0–9. Baseline-F-S is the two-loss Baseline-D in this study. The propagation study uses different checkpoints. |
+| XIII | 05 | [Edge ablation](https://github.com/eiwik1402/clustering/blob/824d7fd/notebooks/kaggle/04_custom_ablation.ipynb) on `feat/experiments`, run revision `ec7db00`. Each removed undirected edge accounts for two directed entries. |
+| XIV | 08 | [Wiki with one shared checkpoint](https://github.com/eiwik1402/clustering/blob/824d7fd/notebooks/kaggle/05_new_dataset.ipynb) on `feat/experiments`, run revision `ec7db00`. Use `wiki_shared` for both neural models. The independent raw K-means control uses the ten `wiki/K-Means` rows. |
+| Supplement | 06, 07 | Notebook 06 extends the benchmark to 14 methods. Notebook 07 descends from the Wiki notebook on `feat/full-baselines`. Its per-seed neural runs record `c9eb155` on `feat/experiments`. |
 
+See the [W&B index](wandb_runs.csv) for the experiment, dataset, model and seed of each run. The K-means control is indexed under notebook 07 and reused in 00 and 08.
 
-## Wiki reference material
+## Wiki in the report
 
-[Class counts](wiki_class_counts.csv) come from the validated Wiki graph.
-The [accuracy chart](wiki_accuracy_figure.png) is the original report image.
-The [geometry summary](wiki_geometry_as_reported.csv) transcribes the printed aggregate values.
-Neither exhibit is calculated from the final external scores. Run the [Wiki notebook](../../notebooks/07_wiki_transfer.ipynb)
-in formal mode to measure a new curve and final silhouette, Davies–Bouldin and Calinski–Harabasz scores.
+All 20 final neural scores in [additional_seeds.csv](additional_seeds.csv) use the same checkpoint. The final ACC means are 44.87% for DFCN and 44.03% for DCRN-A. The independent K-means control averages 31.28%. The draft’s 31.14% has no matching archived seed records. Keep the verified measurement visible.
+
+The saved outputs of the [original notebook](https://github.com/eiwik1402/clustering/blob/824d7fd/notebooks/kaggle/05_new_dataset.ipynb) at `824d7fd` supply three exhibits.
+
+- [Peak ACC by seed](wiki_shared_peaks.csv) uses the percentages printed in the training log (cell index 6), rounded to two decimals. Each seed selects its own best labeled epoch. Averaging gives 48.69% for DFCN and 50.88% for DCRN-A. Only the final scores are used for paired tests.
+- [Internal metrics](wiki_shared_geometry.csv) transcribes the displayed mean and SD for ten seeds (cell index 8).
+- [Mean ACC curve](wiki_shared_accuracy.png) is the original PNG from the analysis output (cell index 14). It shows how the advantage changes during training. The image cannot supply exact per-epoch scores.
+
+The recalculated ZIP includes `report/table_XIV.csv`, the paired tests and peak diagnostics. The original curve and geometry are shown separately in `reference/`. To measure them again, run 08 with `mode = "formal"`. Look under `runs/training/experiment/wiki_shared/` for the new CSV archive, SVG and individual histories.
+
+## Supplementary Wiki experiment
+
+Notebook 07 compares 20 neural endpoints using a separate checkpoint for each seed. [Class counts](wiki_class_counts.csv) apply to both experiments. The [earlier figure](wiki_accuracy_figure.png) and [earlier geometry summary](wiki_geometry_as_reported.csv) belong to the earlier draft and are displayed only in 07.

@@ -90,7 +90,21 @@ def report_views(tables, edge_counts):
         ],
     )
     yield "epoch_selection", pivot("selection", spread=False)
-    yield "correlation_ablation", pivot("correlation")
+    yield "correlation_ablation", pivot("correlation_ten")
+    # Table XII uses the label Baseline-F-S for the dual loss.
+    correlation = {}
+    for r in tables["correlation_ten"]:
+        model = r["model"]
+        row = correlation.setdefault(
+            (r["dataset"], model),
+            dict(
+                dataset=r["dataset"],
+                model="Baseline-F-S" if model == "Baseline-D" else model,
+                n=r["n"],
+            ),
+        )
+        row[r["metric"]] = score(r)
+    yield "table_XII", list(correlation.values())
     edges = index("edges")
     yield (
         "matched_edge_removal",

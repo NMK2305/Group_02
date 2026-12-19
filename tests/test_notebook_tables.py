@@ -44,7 +44,14 @@ def run_review(book):
                 if (
                     archive.testzip()
                     or set(archive.namelist()) != files
-                    or len(files) != 46
+                    or len(files) != 52
+                    or not {
+                        "report/table_XII.csv",
+                        "report/table_XIV.csv",
+                        "analysis/wiki_paired_tests.csv",
+                        "analysis/wiki_peak_summary.csv",
+                    }
+                    <= files
                 ):
                     raise AssertionError("Incomplete report bundle")
         for name, rows in namespace["tables"].items():
@@ -204,17 +211,38 @@ class NotebookTablesTest(unittest.TestCase):
         for name, n in (
             ("propagation", 10),
             ("view", 3),
-            ("correlation", 8),
+            ("correlation_ten", 10),
             ("edges", 10),
             ("selection", 10),
         ):
             self.assertEqual({r["n"] for r in self.report[name]}, {n})
         wiki = {
             r["model"]: round(r["mean_pct"], 2)
-            for r in self.report["wiki"]
+            for r in self.report["wiki_attributes"] + self.report["wiki_shared"]
             if r["metric"] == "acc"
         }
-        self.assertEqual(wiki, {"K-Means": 31.28, "DFCN": 44.01, "DCRN-A": 40.98})
+        self.assertEqual(wiki, {"K-Means": 31.28, "DFCN": 44.87, "DCRN-A": 44.03})
+        self.assertNotIn("wiki", self.report)
+        self.assertNotIn("correlation", self.report)
+
+    def test_shared_wiki_diagnostics(self):
+        from scripts.report_analysis import wiki_shared_tests, wiki_peaks
+        from scripts.build_notebooks import REPORT
+
+        study = sources()["wiki_shared"]
+        peaks = read(REPORT / "wiki_shared_peaks.csv")
+        stats = wiki_shared_tests(study)
+        self.assertEqual(len(stats), 4)
+        self.assertEqual(stats[0]["wins"], 4)
+        self.assertAlmostEqual(stats[0]["paired_t_p"], 0.20743683, places=7)
+        self.assertAlmostEqual(stats[0]["wilcoxon_p"], 0.314453125)
+        summary = wiki_peaks(peaks, study)
+        self.assertEqual([round(r["best_acc_pct"], 2) for r in summary], [48.69, 50.88])
+        self.assertEqual([r["mean_best_epoch"] for r in summary], [94, 64])
+        for bad in [peaks[:-1], peaks + [peaks[0]]]:
+            with self.assertRaises(ValueError):
+                wiki_peaks(bad, study)
+        self.assertEqual(len(read(REPORT / "wiki_shared_geometry.csv")), 6)
 
     def test_invalid_measurements(self):
         row = dict(dataset="amap", model="test", seed=0, acc=0.5)

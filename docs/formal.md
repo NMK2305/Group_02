@@ -36,7 +36,9 @@ The [published implementation observations](../results/report/published_implemen
 and pass its directory to `python -m scripts.table3_author DCRN --datasets dblp --seed 3`.
 The program uses the published weights and writes a separate epoch history. A peak selected using labels serves only as a diagnostic.
 
-Notebook 07 uses the main protocol for Wiki. New runs retain clean evaluations every ten epochs,
+Notebook 08 supplies Table XIV. It reports the final epoch, the label-selected peak, the paired tests and three internal metrics. A fresh formal run includes an independent K-means control on raw attributes.
+
+Supplementary notebook 07 uses the main protocol for Wiki. New runs retain clean evaluations every ten epochs,
 then evaluate separation on the final embeddings. The notebook exports a fresh SVG curve, CSV histories and geometry summaries.
 Earlier exploratory CPU controls in `results/formal` do not enter the report.
 

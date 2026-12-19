@@ -541,3 +541,63 @@ def fit_baselines(root, destination, device, graphs, seeds, methods, mode, plan)
             plan, rows=archived + rows, datasets=graphs
         )
     rebuild(groups, destination / mode / "tables")
+
+
+def shared_wiki_history(folder, seeds, rows):
+    """Read only fresh Wiki observations matched to the endpoints of this run."""
+    from statistics import mean, pstdev
+
+    peaks, curves, geometry = [], [], []
+    endpoints = {(r["model"], int(r["seed"])): float(r["acc"]) for r in rows}
+    epochs = None
+    for model in ("DFCN", "DCRN-A"):
+        records = []
+        for seed in seeds:
+            path = (
+                folder / "runs/wiki" / str(seed) / f"seed-{seed}" / f"{model}.best.json"
+            )
+            record = json.loads(path.read_text())
+            history = record["history"]
+            times = [r["epoch"] for r in history]
+            if epochs is None:
+                epochs = times
+            if (
+                not times
+                or times != epochs
+                or record["model"] != model
+                or record["seed"] != seed
+                or record["dataset"] != "wiki"
+                or history[-1]["acc"] != endpoints[model, seed]
+            ):
+                raise ValueError(f"Unexpected Wiki history in {path}")
+            best = max(history, key=lambda r: r["acc"])
+            peaks.append(
+                dict(
+                    dataset="wiki",
+                    model=model,
+                    seed=seed,
+                    epoch=best["epoch"],
+                    acc_pct=100 * best["acc"],
+                )
+            )
+            records.append(record)
+        for i, epoch in enumerate(epochs):
+            curves.append(
+                dict(
+                    model=model,
+                    epoch=epoch,
+                    acc_pct=100 * mean(r["history"][i]["acc"] for r in records),
+                )
+            )
+        for metric in ("silhouette", "davies_bouldin", "calinski_harabasz"):
+            values = [r["internal"][metric] for r in records if metric in r["internal"]]
+            geometry.append(
+                dict(
+                    model=model,
+                    metric=metric,
+                    n=len(values),
+                    mean=mean(values) if values else None,
+                    sd=pstdev(values) if values else None,
+                )
+            )
+    return peaks, curves, geometry

@@ -60,7 +60,7 @@ BOOKS = {
     PROPAGATION_BOOK: ["propagation", "view", "selection"],
     CORRELATION_BOOK: ["correlation_ten", "correlation"],
     EDGE_BOOK: ["edges"],
-    SHARED_BOOK: ["wiki_shared"],
+    SHARED_BOOK: ["wiki_shared", "wiki_attributes"],
     BASELINE_BOOK: ["full", "large_graphs"],
     WIKI_BOOK: ["wiki"],
     REPORT_BOOK: [
@@ -72,10 +72,11 @@ BOOKS = {
         "propagation",
         "view",
         "selection",
-        "correlation",
+        "correlation_ten",
         "edges",
         "full",
-        "wiki",
+        "wiki_shared",
+        "wiki_attributes",
     ],
 }
 
@@ -162,6 +163,9 @@ def sources():
         return [r for r in runs if r["study"] == name]
 
     data["wiki"] = study(cohort("wiki"), ["wiki"], CORE, references={"DCRN-A": "DFCN"})
+    data["wiki_attributes"] = study(
+        [r for r in cohort("wiki") if r["model"] == "K-Means"], ["wiki"], ["K-Means"]
+    )
     data["propagation"] = study(
         cohort("propagation"),
         GRAPHS[:4],
@@ -360,7 +364,7 @@ DESCRIPTIONS = {
     REPORT_BOOK: (
         "report",
         "Reproduce the graph clustering report",
-        "How closely does DCRN match the published benchmark? Rebuild the main and extended comparisons, AMAP diagnostics, controlled ablations and Wiki evaluation. The independent main and shared-pretraining studies use different checkpoints. Keep their estimates separate.",
+        "How closely does DCRN match the published benchmark? Rebuild the main and extended comparisons, AMAP diagnostics, controlled ablations and Wiki evaluation. Table XII uses all ten correlation seeds. Table XIV uses the shared Wiki checkpoint in notebook 08. Notebook 07 is a supplementary experiment.",
     ),
     CORE_BOOK: (
         "main",
@@ -380,7 +384,7 @@ DESCRIPTIONS = {
     CORRELATION_BOOK: (
         "components",
         "Which correlation loss helps clustering?",
-        "Compare sample and feature correlation reduction with their combination on four graphs. Use the complete ten-seed experiment and show the earlier eight-seed subset separately so the report can be checked.",
+        "Compare sample and feature correlation reduction with their combination on four graphs. The report uses all ten seeds. The earlier eight-seed subset is included separately for comparison.",
     ),
     EDGE_BOOK: (
         "components",
@@ -389,8 +393,8 @@ DESCRIPTIONS = {
     ),
     SHARED_BOOK: (
         "components",
-        "Wiki with a single shared checkpoint",
-        "Test transfer to Wiki with PCA-100 and one pretrained checkpoint for all seeds. Compare the two models under the same schedule. Notebook 07 trains a new checkpoint for each seed and evaluates clean inputs, so its scores must stay separate.",
+        "Report · Wiki with a single shared checkpoint",
+        "Rebuild Table XIV with PCA-100 and one pretrained checkpoint for all seeds. Use the DBLP learning rate (0.0001), diffusion probability (0.2) and 17 clusters. Compare the two models under the same schedule. Notebook 07 trains a new checkpoint for each seed and evaluates clean inputs, so its scores must stay separate.",
     ),
     BASELINE_BOOK: (
         "baselines",
@@ -399,8 +403,8 @@ DESCRIPTIONS = {
     ),
     WIKI_BOOK: (
         "wiki",
-        "Evaluate transfer to Wiki",
-        "Test the DBLP learning rate and diffusion setting on an unseen graph with 17 classes. The neural models share the same initial checkpoint within each seed. Compare their final cluster assignments and test the accuracy difference over ten pairs.",
+        "Supplement · Wiki with per-seed pretraining",
+        "For the report’s Table XIV use notebook 08. This separate experiment fits a new checkpoint for each seed. Test the DBLP learning rate and diffusion setting on an unseen graph with 17 classes. The neural models share the same initial checkpoint within each seed. Compare their final cluster assignments and test the accuracy difference over ten pairs.",
     ),
 }
 
@@ -480,6 +484,15 @@ def notebook(key, data):
                 (REPORT / "wiki_accuracy_figure.png").read_bytes()
             ).decode(),
         )
+    if "wiki_shared" in subjects:
+        inputs.update(
+            peaks=read(REPORT / "wiki_shared_peaks.csv"),
+            geometry=read(REPORT / "wiki_shared_geometry.csv"),
+            class_counts=read(REPORT / "wiki_class_counts.csv"),
+            figure=base64.b64encode(
+                (REPORT / "wiki_shared_accuracy.png").read_bytes()
+            ).decode(),
+        )
     settings = ""
     options = ""
     if kind != "report":
@@ -503,7 +516,7 @@ def notebook(key, data):
     review(book, Path(key).name, subjects, inputs, settings, options, kind == "report")
     interpret(book, subjects, report=kind == "report")
     if kind != "report":
-        training_cells(book, kind)
+        training_cells(book, kind, shared=key == SHARED_BOOK)
     return book.document()
 
 

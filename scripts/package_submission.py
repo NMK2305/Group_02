@@ -24,6 +24,7 @@ def inputs(offline):
             "uv.lock",
             "paper/DCRN.pdf",
             "results/report/wiki_accuracy_figure.png",
+            "results/report/wiki_shared_accuracy.png",
         )
     }
     paths.update(ROOT / "notebooks" / (book + ".ipynb") for book in BOOKS)

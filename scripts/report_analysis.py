@@ -193,3 +193,64 @@ def wiki_tests(study):
             wilcoxon_p=float(wilcoxon(a, b).pvalue),
         )
     ]
+
+
+def wiki_shared_tests(study):
+    """Compare final scores within seed, accounting for equal absolute ACC differences."""
+    from scipy.stats import ttest_rel, wilcoxon
+
+    results = []
+    for metric in study["metrics"]:
+        values = {(r["model"], int(r["seed"])): float(r[metric]) for r in study["rows"]}
+        a, b = ([values[m, s] for s in study["seeds"]] for m in ("DCRN-A", "DFCN"))
+        delta = [x - y for x, y in zip(a, b)]
+        if metric == "acc":
+            # Recover the integer difference in correctly assigned Wiki nodes.
+            # Equal absolute counts must receive equal ranks.
+            delta = [round(x * 2405) / 2405 for x in delta]
+        row = paired_scores(study, "wiki", "DCRN-A", "DFCN", metric)
+        row.update(
+            min_pp=100 * min(delta),
+            max_pp=100 * max(delta),
+            paired_t_p=float(ttest_rel(a, b).pvalue) if any(delta) else 1.0,
+            wilcoxon_p=float(wilcoxon(delta).pvalue) if any(delta) else 1.0,
+        )
+        results.append(row)
+    return results
+
+
+def wiki_peaks(peaks, study):
+    """Compare final ACC with the label-selected epoch for each matched run."""
+    from statistics import mean, pstdev
+
+    final = {(r["model"], int(r["seed"])): 100 * float(r["acc"]) for r in study["rows"]}
+    matched = {}
+    for row in peaks:
+        key = row["model"], int(row["seed"])
+        epoch, peak = int(row["epoch"]), float(row["acc_pct"])
+        if (
+            row["dataset"] != "wiki"
+            or key in matched
+            or key not in final
+            or not 0 < epoch <= 400
+            or not final[key] - 0.005 <= peak <= 100
+        ):
+            raise ValueError("Invalid Wiki peak or seed")
+        matched[key] = (epoch, peak)
+    if matched.keys() != final.keys():
+        raise ValueError("Incomplete Wiki peak history")
+    summary = []
+    for model in study["models"]:
+        keys = [(model, s) for s in study["seeds"]]
+        epochs, scores = zip(*(matched[k] for k in keys))
+        summary.append(
+            dict(
+                model=model,
+                n=len(keys),
+                mean_best_epoch=mean(epochs),
+                final_acc_pct=mean(final[k] for k in keys),
+                best_acc_pct=mean(scores),
+                best_sd_pct=pstdev(scores),
+            )
+        )
+    return summary

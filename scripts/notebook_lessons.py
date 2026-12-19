@@ -132,7 +132,7 @@ def review(book, name, subjects, inputs, settings, options, report):
             "The notebook retrieves the shared code from [GitHub](https://github.com/eiwik1402/clustering) "
             "and downloads the selected inputs automatically. "
         )
-    if "wiki" in subjects:
+    if "wiki" in subjects or "wiki_shared" in subjects:
         explanation += "The paired tests require SciPy. "
     explanation += (
         "The output folder is relative to the kernel's working directory. "
@@ -196,14 +196,14 @@ def review(book, name, subjects, inputs, settings, options, report):
         "Absolute relative error divides its magnitude by the absolute paper score. Each study produces a display CSV and a numeric "
         "metrics CSV. Studies with overlapping seeds stay separate. "
         + (
-            "The report layout follows below. The first two tables show the main and Wiki results."
+            "The main results appear first. Table XIV below separates the raw Wiki control from the shared-checkpoint experiment."
             if report
             else "Check the sample counts before comparing effects across studies."
         ),
         functions(tables.rebuild)
         + f"\n\ntables = rebuild(studies, output, show={not report})\ncheck_files = []"
         + (
-            '\nfor name in ("main", "wiki"):\n    show_table(name, formatted(tables[name]))'
+            '\nshow_table("Table VII · Main comparison", formatted(tables["main"]))'
             if report
             else ""
         ),
@@ -213,8 +213,8 @@ def review(book, name, subjects, inputs, settings, options, report):
             "layout",
             "Match the report tables",
             "Pivot ACC by graph and method, retain all four metrics for the propagation comparison and join the AMAP scores "
-            "before and after adaptation by treatment. The edge comparison counts each undirected pair once. Together with "
-            "the main and Wiki tables above, these nine views cover eleven experimental tables.",
+            "before and after adaptation by treatment. The edge comparison counts each undirected pair once. Table XII uses all ten seeds. "
+            "The fourteen-method benchmark is supplementary.",
             functions(report_views)
             + '\n\ncheck_files += export_checks(report_views(tables, inputs["edge_counts"]), output / "report")',
         )
@@ -317,7 +317,12 @@ check_files += export_checks(checks, output / "analysis")"""
         book.lesson(
             "components",
             "Compare matched seeds",
-            " ".join(text for name, text in notes.items() if name in subjects),
+            " ".join(
+                text
+                for name, text in notes.items()
+                if name in subjects
+                or (name == "correlation" and "correlation_ten" in subjects)
+            ),
             code,
         )
     if "full" in subjects:
@@ -329,6 +334,47 @@ check_files += export_checks(checks, output / "analysis")"""
             "The final comparison checks the DCRN-A and MVGRL ACC differences across paired seeds.",
             functions(analysis.rank_methods)
             + '\n\ncheck_files += export_checks(rank_methods(studies["full"], tables["full"]), output / "analysis")',
+        )
+    if "wiki_shared" in subjects:
+        book.lesson(
+            "wiki-final",
+            "Table XIV · Wiki at the final epoch",
+            "Read the two neural rows from the same PCA-100 checkpoint. The raw-feature K-means row is a separate CPU control "
+            "from notebook 07. Its ten saved seeds give 31.28% ACC. The draft reports 31.14% for a control whose seed records "
+            "could not be verified. Keep the archived control independent of both neural protocols.",
+            """wiki_rows = formatted(tables["wiki_attributes"]) + formatted(tables["wiki_shared"])
+check_files += export_checks([("table_XIV", wiki_rows)], output / "report")
+show_table("Wiki class sizes", inputs["class_counts"])""",
+        )
+        book.lesson(
+            "wiki-comparisons",
+            "Check the four paired differences and peak selection",
+            "Subtract DFCN from DCRN-A within each of ten seeds. Report two-sided paired t and Wilcoxon tests. "
+            "ACC differences use counts of correct assignments among 2,405 nodes to preserve ties. "
+            "The original Kaggle log printed each seed’s peak ACC to two decimals. Average these values separately. "
+            "Selecting the maximum uses labels and can reverse the final ranking.",
+            functions(analysis.wiki_shared_tests, analysis.wiki_peaks)
+            + """
+
+shared = studies["wiki_shared"]
+counts = inputs["class_counts"]
+assert len(counts) == 17 and sum(int(r["nodes"]) for r in counts) == 2405
+checks = [("wiki_paired_tests", wiki_shared_tests(shared)),
+          ("wiki_peak_summary", wiki_peaks(inputs["peaks"], shared)),
+          ("wiki_peaks_by_seed", inputs["peaks"]), ("wiki_class_counts", counts)]
+check_files += export_checks(checks, output / "analysis", show=False)
+for label, rows in checks[:2]:
+    show_table(label, [{k: round(v, 5) if isinstance(v, float) else v for k,v in r.items()} for r in rows])""",
+        )
+        book.lesson(
+            "reference",
+            "Compare the original learning curve and internal metrics",
+            "These exhibits come from the [saved Kaggle run](https://github.com/eiwik1402/clustering/blob/824d7fd/notebooks/kaggle/05_new_dataset.ipynb). "
+            "DCRN-A leads over roughly the first 150 epochs, then falls behind. Higher silhouette favors DFCN. Lower Davies–Bouldin "
+            "and higher Calinski–Harabasz favor DCRN-A. The PNG and six reported summaries are archived separately in `reference/`. "
+            "Notebook 08 in formal mode measures new curves and geometry from training.",
+            functions(wiki_reference)
+            + '\n\nwiki_reference(inputs, output / "reference")',
         )
     if "wiki" in subjects:
         book.lesson(
@@ -374,7 +420,7 @@ bundle_tables(output, paths)""",
     )
 
 
-def training_cells(book, kind):
+def training_cells(book, kind, shared=False):
     t = training
     book.lesson(
         "runtime",
@@ -500,7 +546,11 @@ available = studies[experiment]["datasets"]"""
         "Check the mode and graph selection before requesting any data. Smoke uses the first selected graph and seed zero. "
         "Recalculate means from the new records, storing them separately from the archived review. "
         + {
-            "components": "Each study keeps its own pretraining cache. Only the propagation study also trains a view-specific variant and exports a peak table.",
+            "components": (
+                "The Wiki models share a pretraining cache. The next cell reads their per-seed histories and compares the final and peak scores."
+                if shared
+                else "Each study keeps its own pretraining cache. Only the propagation study also trains a view-specific variant and exports a peak table."
+            ),
             "baselines": "Only complete ten-seed runs add the three archived core methods to the new results.",
             "amap": "Re-evaluate the two branches, fusion and norm matching from the new control checkpoint as a separate diagnostic.",
         }.get(
@@ -509,3 +559,35 @@ available = studies[experiment]["datasets"]"""
         ),
         code + plan,
     )
+    if shared:
+        book.lesson(
+            "fresh-wiki",
+            "Inspect newly trained Wiki models",
+            "In smoke or formal mode, use only the fresh training histories in this run. Plot mean accuracy at each evaluation "
+            "and compute three internal scores from the final partition. A one-seed smoke run checks the pipeline. "
+            "The formal schedule also fits the raw K-means control with 20 starts and computes paired tests across seeds. Review skips this cell.",
+            functions(t.shared_wiki_history, t.plot_accuracy)
+            + """
+
+if mode != "review":
+    folder = destination / "wiki_shared"
+    fresh_seeds = [0] if mode == "smoke" else studies["wiki_shared"]["seeds"]
+    fresh_rows = read_records(folder / "scores.csv")
+    fresh = dict(studies["wiki_shared"], rows=fresh_rows, seeds=fresh_seeds)
+    peaks, curves, geometry = shared_wiki_history(folder, fresh_seeds, fresh_rows)
+    checks = [("peak_summary", wiki_peaks(peaks, fresh)), ("cluster_geometry", geometry)]
+    if len(fresh_seeds) > 1:
+        checks.append(("paired_tests", wiki_shared_tests(fresh)))
+    paths = export_checks(checks, folder)
+    paths += export_checks([("accuracy_by_epoch", curves), ("peaks_by_seed", peaks)], folder, show=False)
+    plot_accuracy(curves, folder)
+    paths += [folder / "scores.csv", folder / "tables/wiki_shared.csv", folder / "tables/wiki_shared-metrics.csv"]
+    if mode == "formal":
+        run_module(root, "scripts.attribute_control", "--datasets", "wiki", "--output", folder)
+        control = dict(studies["wiki_attributes"], rows=read_records(folder / "attributes.csv"))
+        raw = summarize(**control)
+        neural = summarize(**fresh)
+        paths += export_checks([("fresh_table_XIV", formatted(raw + neural))], folder)
+        paths.append(folder / "attributes.csv")
+    bundle_tables(folder, paths)""",
+        )
