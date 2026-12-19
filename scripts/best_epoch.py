@@ -33,6 +33,12 @@ lại theo mã gốc của tác giả (MG, yueliu1999/DCRN và mã pretrain đi 
 Mỗi mô hình ghi <mô hình>.json (điểm cuối, lịch sử loss) và <mô hình>.best.json (điểm tốt nhất,
 lịch sử điểm, độ đo không cần nhãn) trong runs/<tập>/<seed>/seed-<seed>/, rồi in một dòng "RESULT".
 Các bảng tổng hợp (<study>.csv, pairs.csv, endpoints.csv) dùng lại scripts.formal.summarize.
+
+Biến thể kiểm chứng DCRN-A-V (chỉ chạy khi gọi --models DCRN-A-V, mục 5 của notebook 02): giống hệt
+DCRN-A, trừ L_R tính riêng cho từng view trên đồ thị của chính view đó,
+½[JSD(Z^v1, AᵐZ^v1) + JSD(Z^v2, AᵈZ^v2)], thay cho JSD(Z, ÃZ) trên Z hợp nhất. Mã gốc cũng tính L_R
+theo từng view với đồ thị của view (trên các lớp IGAE). Mục đích: kiểm tra giả thuyết DCRN-A sụp trên
+DBLP và AMAP vì L_R trên Ã mâu thuẫn với hai view dùng Aᵐ và Aᵈ.
 """
 
 import argparse
@@ -67,6 +73,10 @@ from src.train import _step, adjacency_tensor, revised_dblp
 from src.train_dcrn import SINGLE_VIEW, VARIANTS
 
 PIPELINE = "aligned-v1"
+# Biến thể kiểm chứng: DCRN-A với L_R theo từng view. Thêm vào bảng tên mô hình của formal trong
+# tiến trình này (không sửa scripts/formal.py), nhưng không thêm vào STUDIES nên s.train() không chạy nó.
+VIEW = "DCRN-A-V"
+formal.MODELS[VIEW] = "Baseline-P-D"
 SEEDS = formal.SEEDS
 PRETRAIN_SEED = 1
 SCHEDULE = dict(ae=100, igae=50, joint=100, finetune=400)
@@ -338,7 +348,8 @@ def initialize(path, x, graphs, classes, seed, device):
     return {k: v.clone() for k, v in model.state_dict().items()}, clean.z_igae
 
 
-def finetune(model, x, graphs, masked, *, variant, lr, epochs, classes, labels, seed, interval):
+def finetune(model, x, graphs, masked, *, variant, lr, epochs, classes, labels, seed, interval,
+             view_propagation=False):
     """Train one variant with equation 12 and score K-means along the way.
 
     Args:
@@ -353,6 +364,8 @@ def finetune(model, x, graphs, masked, *, variant, lr, epochs, classes, labels, 
         labels: Ground-truth labels, used only for scoring.
         seed: Seed for the feature noise and K-means.
         interval: Score every this many epochs, and at the last epoch.
+        view_propagation: Compute L_R per view on that view's own graph
+            (Aᵐ and Aᵈ) instead of on the fused Z with Ã (variant DCRN-A-V).
 
     Returns:
         Tuple (losses, history, final_z): per-epoch loss terms, the scores at
@@ -378,7 +391,9 @@ def finetune(model, x, graphs, masked, *, variant, lr, epochs, classes, labels, 
                 terms["feature"] = correlation_loss(readout(a.z, classes), readout(b.z, classes))
         else:
             out = model(x, graphs.row)
-        if "propagation" in active:
+        if "propagation" in active and view_propagation and two_views:
+            terms["propagation"] = (propagation_loss(a.z, masked) + propagation_loss(b.z, graphs.diffused)) / 2
+        elif "propagation" in active:
             terms["propagation"] = propagation_loss(out.z, graphs.row)
         weighted, structure = graph_losses(out.z_igae, out.z_hat, x, graphs.row, mean=True, sigmoid=True)
         terms["reconstruction"] = F.mse_loss(out.x_hat, x) + weighted + 0.1 * structure
@@ -486,7 +501,7 @@ def run_dataset_seed(root, dataset, seed, models, device, smoke, wandb, online):
             print("Starting", dataset, seed, name, flush=True)
             losses, history, z = finetune(model, x, graphs, masked, variant=variant, lr=lr,
                                           epochs=schedule["finetune"], classes=classes, labels=graph.labels,
-                                          seed=seed, interval=every(dataset))
+                                          seed=seed, interval=every(dataset), view_propagation=name == VIEW)
             final = history[-1]
             best = max(history, key=lambda r: r["acc"])
             directory.mkdir(parents=True, exist_ok=True)
@@ -498,7 +513,7 @@ def run_dataset_seed(root, dataset, seed, models, device, smoke, wandb, online):
             formal.save(directory / f"{name}.json", dict(
                 pipeline=PIPELINE, dataset=dataset, dataset_sha256=graph.spec.sha256, seed=seed,
                 experiment=name, variant=variant, smoke=smoke, epoch=schedule["finetune"],
-                correlation_mode="aligned", propagation_mode="fused", gamma=GAMMA,
+                correlation_mode="aligned", propagation_mode="views" if name == VIEW else "fused", gamma=GAMMA,
                 edge_mode="random" if random else "similarity", links_removed=removed, config=config,
                 checkpoint_sha256=digest, device=device, torch_version=str(torch.__version__),
                 git_head=git_head(), scores={k: v for k, v in final.items() if k != "epoch"}, best=best,
@@ -596,6 +611,8 @@ def main(argv=None):
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--models", nargs="+", choices=formal.MODELS,
+                        help="Train only these models (default: every model of the study)")
     logging = parser.add_mutually_exclusive_group()
     logging.add_argument("--no-wandb", action="store_true")
     logging.add_argument("--wandb-online", action="store_true")
@@ -616,7 +633,7 @@ def main(argv=None):
         parser.error("Online logging requires a formal run and WANDB_API_KEY")
     root = args.output / "runs/smoke" if args.smoke else args.output
     if not args.summarize:
-        models = [m for m in models if m in formal.MODELS]
+        models = args.models or [m for m in models if m in formal.MODELS]
         for seed in seeds:
             for dataset in datasets:
                 run_dataset_seed(root, dataset, seed, models, args.device, args.smoke,

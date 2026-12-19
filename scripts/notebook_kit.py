@@ -8,6 +8,8 @@ Notebook chỉ đặt tham số rồi gọi:
     s.show_paper()     # so sánh với bài báo (điểm chính thức và epoch tốt nhất)
     s.train_authors()  # notebook 02: chạy mã gốc của tác giả (with_authors=True)
     s.show_authors()   # notebook 02: so DCRN-A với mã gốc và bài báo
+    s.train_view()     # notebook 02: kiểm chứng DCRN-A với L_R theo từng view (DBLP, AMAP, seed 0–2)
+    s.show_view()
     s.show_analysis()  # phân tích sơ bộ
     s.sync_tables()    # đưa các bảng tổng hợp lên W&B
 
@@ -30,7 +32,7 @@ import numpy as np
 import pandas as pd
 from IPython.display import Markdown, display
 
-from scripts.best_epoch import PIPELINE
+from scripts.best_epoch import PIPELINE, VIEW
 from scripts.formal import FROZEN, STUDIES, runner
 from src.data.download import PROJECT
 
@@ -968,6 +970,110 @@ class Session:
             return "Chưa đủ mô hình để tính mức tăng so với DFCN."
         display(Markdown("Mức tăng ACC so với Baseline (DFCN), nhóm so với bài báo:"))
         return pd.DataFrame(rows).T
+
+    # ------------------------------------------------------------------ kiểm chứng L_R theo từng view
+    def train_view(self, datasets=("dblp", "amap"), seeds=(0, 1, 2)):
+        """Train DCRN-A-V, DCRN-A with the propagation loss computed per view.
+
+        Everything else (pretrained checkpoint, centers, noise, schedule) is the
+        same as DCRN-A of the same seed, so the two differ only in L_R. Finished
+        runs are skipped. Smoke mode runs only the first seed.
+
+        Args:
+            datasets: Dataset keys, by default the two where DCRN-A collapsed.
+            seeds: Seeds to run.
+
+        Returns:
+            None. Prints one line per run.
+        """
+        self.view_datasets = list(datasets)
+        self.view_seeds = list(seeds)[:1] if self.mode == "smoke" else list(seeds)
+        if self.mode == "review":
+            print("Chế độ review: không huấn luyện.")
+            return
+        options = ["--smoke", "--no-wandb"] if self.mode == "smoke" else ["--wandb-online"] if self.upload else []
+        print(f"Chạy {VIEW}: {', '.join(self.view_datasets)}; seed {', '.join(map(str, self.view_seeds))}. "
+              "Lần chạy đã có kết quả thì bỏ qua.")
+        self.run("-m", "scripts.best_epoch", "--study", "paper", "--models", VIEW,
+                 "--datasets", *self.view_datasets, "--seeds", *self.view_seeds, "--device", self.device,
+                 "--output", self.out, *options,
+                 BEST_EVERY=str(self.best_every), BEST_EVERY_LARGE=str(self.best_every_large))
+        self.loaded = False
+
+    def _view_runs(self):
+        rows = []
+        for ds in self.view_datasets:
+            for seed in self.view_seeds:
+                folder = self.runs_root / "runs" / ds / str(seed) / f"seed-{seed}"
+                for model in ("DFCN", "Baseline-D", "DCRN-A", VIEW):
+                    path = folder / f"{model}.best.json"
+                    if path.exists():
+                        r = json.loads(path.read_text())
+                        rows.append(dict(dataset=ds, seed=seed, model=model, best_epoch=r["best"]["epoch"],
+                                         best_acc=100 * r["best"]["acc"], history=r["history"],
+                                         **{m: 100 * r["final"][m] for m in METRICS}))
+        return pd.DataFrame(rows)
+
+    def show_view(self):
+        """Compare DCRN-A-V with DCRN-A, Baseline-D, DFCN and the paper, seed by seed.
+
+        Shows, per dataset, the final scores (mean ± std over the chosen seeds),
+        the best-epoch ACC, the paired ACC change of DCRN-A-V over DCRN-A, and
+        the ACC curve over fine-tuning epochs.
+
+        Returns:
+            None.
+        """
+        if not hasattr(self, "view_datasets"):
+            print("Chạy s.train_view() trước.")
+            return
+        runs = self._view_runs()
+        if runs.empty:
+            print("Chưa có kết quả.")
+            return
+        if self.mode == "smoke":
+            print("Chạy thử: rất ít epoch, điểm không dùng để so sánh.")
+        names = {"DCRN-A": "DCRN-A (L_R trên Z hợp nhất, Ã)", VIEW: f"{VIEW} (L_R theo từng view)"}
+        for ds in self.view_datasets:
+            here = runs[runs.dataset == ds]
+            if here.empty:
+                continue
+            display(Markdown(f"#### {ds.upper()} (seed {', '.join(map(str, sorted(here.seed.unique())))})"))
+            table = {}
+            for model in ("DFCN", "Baseline-D", "DCRN-A", VIEW):
+                g = here[here.model == model]
+                if g.empty:
+                    continue
+                table[names.get(model, model)] = {
+                    "n": len(g), **{label + " cuối": fmt(g[m].mean(), spread(g[m])) for m, label in METRICS.items()},
+                    "ACC tốt nhất": fmt(g.best_acc.mean(), spread(g.best_acc)),
+                    "epoch tốt nhất (tb)": round(g.best_epoch.mean(), 1)}
+            mean, std = self.paper_ref(ds, "DCRN-A", "acc")
+            columns = next(iter(table.values())).keys()
+            table["Bài báo (Baseline-P-D)"] = {k: 10 if k == "n" else fmt(mean, std) if k == "ACC cuối" else ""
+                                               for k in columns}
+            display(pd.DataFrame(table).T)
+            pair = here[here.model.isin(["DCRN-A", VIEW])].pivot(index="seed", columns="model", values="acc")
+            if {"DCRN-A", VIEW} <= set(pair.columns):
+                delta = (pair[VIEW] - pair["DCRN-A"]).dropna()
+                print(f"{VIEW} − DCRN-A theo cặp (ACC cuối, cùng seed): {delta.mean():+.2f} điểm, "
+                      f"thắng {int((delta > 0).sum())}/{len(delta)} seed.")
+            fig, ax = plt.subplots(figsize=(8, 3.4))
+            for model in ("Baseline-D", "DCRN-A", VIEW):
+                g = here[here.model == model]
+                if g.empty:
+                    continue
+                curves = pd.DataFrame([{h["epoch"]: h["acc"] for h in hist} for hist in g.history])
+                ax.plot(curves.columns, 100 * curves.mean(), label=f"{names.get(model, model)} (n={len(curves)})")
+            if not np.isnan(mean):
+                ax.axhline(mean, color="grey", linestyle="--", linewidth=1, label="bài báo, DCRN-A")
+            ax.set(xlabel="epoch fine-tune", ylabel="ACC (%)",
+                   title=f"{ds.upper()}: ACC trung bình qua các seed theo epoch")
+            ax.spines[["top", "right"]].set_visible(False)
+            ax.grid(alpha=0.2)
+            ax.legend(frameon=False, fontsize=8)
+            fig.tight_layout()
+            plt.show()
 
     # ------------------------------------------------------------------ mã gốc của tác giả
     @property

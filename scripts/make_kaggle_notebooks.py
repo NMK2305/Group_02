@@ -54,6 +54,11 @@ Nhóm tự cài DCRN dựa trên mô tả của `paper/DCRN.pdf`. Ở những ch
 
 **PUBMED và CORAFULL không chạy mặc định.** Tác giả huấn luyện hai tập này theo batch 2.000 nút; bản của nhóm chạy trên toàn đồ thị (khoảng 20.000 nút), nên rất chậm và tốn bộ nhớ. Notebook 02 và 03 mặc định chạy 4 tập; muốn chạy thêm, thêm `"pubmed"` hoặc `"corafull"` vào `datasets` ở phiên riêng."""
 
+VIEW_SECTION = """## 5. Kiểm chứng: DCRN-A với L_R theo từng view
+Ở lần chạy đầy đủ, DCRN-A (P + D) sụp trên DBLP và AMAP: ACC đạt đỉnh ở khoảng epoch 10–20 rồi tụt đến epoch 400, trong khi Baseline-P và Baseline-D đều ổn. Giả thuyết: theo bài báo, nhóm tính $\\mathcal L_R = JSD(Z, \\tilde A Z)$ trên Z hợp nhất với Ã gốc, trong khi hai view được mã hoá trên $A^m$ và $A^d$ và decoder chạy trên $A^d$; với γ = 1000, L_R kéo Z ngược về Ã và làm sụp embedding. Mã gốc tính L_R theo từng view, trên đồ thị của chính view đó.
+
+**DCRN-A-V** giống hệt DCRN-A của cùng seed (cùng checkpoint, tâm cụm, nhiễu, lịch), chỉ khác $\\mathcal L_R = \\tfrac12[JSD(Z^{v1}, A^m Z^{v1}) + JSD(Z^{v2}, A^d Z^{v2})]$. Chỉ chạy DBLP và AMAP, seed 0–2 (khoảng 10–20 phút trên T4). Nên gắn output của lần chạy 02 trước làm `resume_from` để dùng lại checkpoint pretrain và kết quả DCRN-A; các mục trên khi đó chỉ đọc lại kết quả. Nếu DCRN-A-V không còn sụp, giả thuyết được ủng hộ."""
+
 PARAMS = """STUDY = "__STUDY__"
 mode = "formal"  # "formal": chạy thật | "smoke": kiểm tra nhanh 1 seed, 1 epoch | "review": đọc bảng lưu sẵn
 datasets = __DATASETS__  # chọn trong: __ALLOWED__
@@ -215,11 +220,13 @@ def build(spec, key=""):
         code("s.show_final()"),
         md("## 3. So sánh với bài báo\nChênh lệch = nhóm − bài báo (điểm %); độ lệch tương đối = chênh lệch / bài báo × 100; đọc kèm cột `n`. Sau đó là điểm ở epoch tốt nhất (lạc quan, như mã gốc của tác giả) cạnh điểm chính thức và so với bài báo."),
         code("s.show_paper()"),
-        *([md(AUTHORS_SECTION), code("s.train_authors()\ns.show_authors()")] if authors else []),
-        md(f"## {4 + bool(authors)}. Phân tích sơ bộ\nThay đổi theo cặp trong cùng seed (cùng checkpoint), `thắng (ACC)` là số seed model có ACC cao hơn reference; ACC trung bình theo bước fine-tune."),
+        *([md(AUTHORS_SECTION), code("s.train_authors()\ns.show_authors()"),
+           md(VIEW_SECTION), code('s.train_view(datasets=["dblp", "amap"], seeds=[0, 1, 2])\ns.show_view()')]
+          if authors else []),
+        md(f"## {4 + 2 * bool(authors)}. Phân tích sơ bộ\nThay đổi theo cặp trong cùng seed (cùng checkpoint), `thắng (ACC)` là số seed model có ACC cao hơn reference; ACC trung bình theo bước fine-tune."),
         code("s.show_analysis()"),
         md("### Nhận xét\nĐiền sau khi có kết quả. " + spec["notes"]),
-        md(f"## {5 + bool(authors)}. Đưa bảng tổng hợp lên W&B"),
+        md(f"## {5 + 2 * bool(authors)}. Đưa bảng tổng hợp lên W&B"),
         code("s.sync_tables()"),
     ]
     return {"cells": cells,
