@@ -39,7 +39,15 @@ DATASETS = {
 
 @contextmanager
 def atomic_output(path: Path) -> Iterator[Path]:
-    """Yield a temporary path and publish it only after a successful write."""
+    """Yield a temporary path and publish it only after a successful write.
+
+    Args:
+        path: Final destination; its parent directory is created if needed.
+
+    Yields:
+        Temporary file in the same directory. It replaces path when the block
+        exits normally and is deleted otherwise.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         partial = Path(tmp.name)
@@ -69,6 +77,18 @@ def download(
 
     The dataset spec pins the download URL and digest. A failed transfer never
     replaces an existing file or leaves a partial archive at the destination.
+
+    Args:
+        spec: Registered dataset with URL, file name and SHA-256.
+        root: Data directory; the archive is stored in root/raw.
+        offline: Raise instead of downloading when the archive is missing.
+
+    Returns:
+        Path of the verified archive.
+
+    Raises:
+        FileNotFoundError: If offline and the archive is missing.
+        ValueError: If the bytes do not match the registered SHA-256.
     """
     path = Path(root) / "raw" / spec.filename
     if path.exists():

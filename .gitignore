@@ -19,10 +19,9 @@ dist/
 .DS_Store
 
 # Notebook state and experiment logs
-__marimo__/
-.marimo/
 wandb/
 runs/
+/results/dfcn_diagnostics/
 *.log
 
 # Downloaded datasets and model weights
@@ -33,9 +32,7 @@ runs/
 *.pth
 *.safetensors
 
-# LaTeX build files (keep the final Report.pdf at the repository root)
-/report/build/
-/report/*.pdf
+# LaTeX build files
 *.aux
 *.bbl
 *.blg
@@ -44,3 +41,8 @@ runs/
 *.out
 *.synctex.gz
 *.toc
+
+# Local manuscript drafts and generated training outputs
+/output/
+.ipynb_checkpoints/
+/results/formal/runs/

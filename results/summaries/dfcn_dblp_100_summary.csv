@@ -1,0 +1,7 @@
+group,variant,seeds,acc_mean_pct,acc_std_pct,nmi_mean_pct,nmi_std_pct,ari_mean_pct,ari_std_pct,macro_f1_mean_pct,macro_f1_std_pct,l2_acc_mean_pct,l2_acc_std_pct,acc_vs_J4_pp,wins_vs_J4,acc_vs_scalar_pp,wins_vs_scalar
+all,node,10,71.69,2.02,41.31,1.67,38.76,2.55,71.96,1.89,74.11,2.18,0.42,5,1.05,10
+all,scalar,10,70.64,2.3,40.88,1.77,37.39,2.81,71.0,2.15,73.29,2.35,-0.62,5,0.0,0
+all,J4,10,71.26,5.0,39.25,4.05,41.71,6.74,70.47,4.78,72.42,3.75,0.0,0,0.62,5
+without_pilot,node,9,71.45,1.99,41.06,1.58,38.44,2.49,71.73,1.86,73.87,2.16,0.8,5,0.95,9
+without_pilot,scalar,9,70.5,2.39,40.78,1.83,37.28,2.94,70.86,2.23,73.14,2.43,-0.15,5,0.0,0
+without_pilot,J4,9,70.65,4.9,38.72,3.93,40.9,6.62,69.84,4.63,72.0,3.73,0.0,0,0.15,4

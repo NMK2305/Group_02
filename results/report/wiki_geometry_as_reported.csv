@@ -1,0 +1,7 @@
+model,metric,mean,sd
+DFCN,silhouette,0.44,0.02
+DFCN,davies_bouldin,0.76,0.07
+DFCN,calinski_harabasz,600.0,56.6
+DCRN-A,silhouette,0.18,0.01
+DCRN-A,davies_bouldin,1.40,0.04
+DCRN-A,calinski_harabasz,188.2,11.1

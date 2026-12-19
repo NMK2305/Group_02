@@ -1,0 +1,3 @@
+dataset,dataset_sha256,seed,variant,fusion,checkpoint_sha256,device,epoch,kl_mode,feature_weighting,edge_mode,edge_drop,readout_k,preprocessing,smoke,acc,nmi,ari,macro_f1
+dblp,5aef3f949f3475f1b238d31a92103af3aa9a82f990b4adee44115527260c74d3,3,Baseline,node,0f909a37a10ad36c384004d5f89c8655dd22abb675bfb9b99b4d794804104409,cpu,400,mixture,expanded,similarity,0.1,4,pca50-full,False,0.7217155533645551,0.42309014921565524,0.43314143709653447,0.7174068042362907
+dblp,5aef3f949f3475f1b238d31a92103af3aa9a82f990b4adee44115527260c74d3,3,Baseline-P-D,node,0f909a37a10ad36c384004d5f89c8655dd22abb675bfb9b99b4d794804104409,cpu,400,mixture,expanded,similarity,0.1,4,pca50-full,False,0.6807986196697067,0.35586911599566456,0.3203995783612926,0.6777379186633418

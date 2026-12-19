@@ -1,0 +1,36 @@
+{
+  "pretrain": {
+    "pretrain_epochs": 30,
+    "joint_epochs": 100,
+    "batch_size": 256,
+    "n_init": 20
+  },
+  "learning_rates": {
+    "dblp": 0.0001,
+    "acm": 0.00005,
+    "cite": 0.0001,
+    "amap": 0.001,
+    "pubmed": 0.00001,
+    "corafull": 0.00001,
+    "wiki": 0.0001
+  },
+  "epochs": 200,
+  "observe_after": [0, 1, 5, 25, 100],
+  "refresh_intervals": {"J1": 1, "J2": 5, "J3": 10, "J4": 25, "J5": null},
+  "center_variants": {
+    "A": {"unit_init": false, "unit_guidance": false},
+    "J": {"unit_init": true, "unit_guidance": false},
+    "K": {"unit_init": false, "unit_guidance": true},
+    "C": {"unit_init": true, "unit_guidance": true}
+  },
+  "variants": {
+    "A": {},
+    "C": {"unit_guidance": true},
+    "D": {"kl_reduction": "batchmean"},
+    "E": {"target_interval": 5},
+    "F": {"kl_weight": 0.0},
+    "G": {"batch_size": null, "unit_guidance": true},
+    "H": {"unit_guidance": true, "kl_reduction": "batchmean"},
+    "I": {"batch_size": null, "unit_guidance": true, "kl_reduction": "batchmean"}
+  }
+}

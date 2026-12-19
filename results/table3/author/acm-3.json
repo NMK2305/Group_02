@@ -1,0 +1,31 @@
+{
+  "dataset": "acm",
+  "seed": 3,
+  "git": "189f6f389a3e4f13d4b855b0d1035560238ecbf8",
+  "archive": "48cb431fe6760de74aa801e26d0627026236107b7e90ac0781b43b26d778fb9b",
+  "checkpoint": "d0fa8660d793c74b624dfcebed20924c2d4b56a9f06aedf810251c4e672c66a5",
+  "torch": "2.15.0",
+  "numpy": "2.4.6",
+  "sklearn": "1.9.1",
+  "device": "cpu",
+  "best": {
+    "acc": 0.9104,
+    "nmi": 0.6991,
+    "ari": 0.7543,
+    "macro_f1": 0.9103
+  },
+  "last": {
+    "epoch": 400,
+    "acc": 0.9094,
+    "nmi": 0.6961,
+    "ari": 0.7518,
+    "macro_f1": 0.9092
+  },
+  "initial": {
+    "epoch": 0,
+    "acc": 0.8678,
+    "nmi": 0.5885,
+    "ari": 0.6479,
+    "macro_f1": 0.8687
+  }
+}
