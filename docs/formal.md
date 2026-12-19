@@ -6,7 +6,7 @@ The other notebooks review the archived results first, then optionally train. A 
 ## Select the runtime
 
 - **Jupyter** — Install the project dependencies and start the kernel inside the extracted project. The training code locates the dataset registry by searching parent directories.
-- **Colab** — Import an individual notebook and choose a GPU for full training. Leave `package = None` to load verified code from [GitHub](https://github.com/eiwik1402/clustering) and download the selected datasets. Study-specific training modules are included in the notebook. No project upload is needed. Set `training_directory` to persistent storage before starting a long run.
+- **Colab** — Import an individual notebook and choose a GPU for full training. Leave `package = None` to load verified code from [GitHub](https://github.com/NMK2305/Group_02) and download the selected datasets. Study-specific training modules are included in the notebook. No project upload is needed. Set `training_directory` to persistent storage before starting a long run.
 
 To test the main and Wiki pipelines in a terminal, use the following commands from the project root.
 

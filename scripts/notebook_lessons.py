@@ -129,7 +129,7 @@ def review(book, name, subjects, inputs, settings, options, report):
     if not report:
         explanation += (
             "For training in Colab, leave `package = None` and enable Internet access. "
-            "The notebook retrieves the shared code from [GitHub](https://github.com/eiwik1402/clustering) "
+            "The notebook retrieves the shared code from [GitHub](https://github.com/NMK2305/Group_02) "
             "and downloads the selected inputs automatically. "
         )
     if "wiki" in subjects or "wiki_shared" in subjects:
@@ -369,7 +369,7 @@ for label, rows in checks[:2]:
         book.lesson(
             "reference",
             "Compare the original learning curve and internal metrics",
-            "These exhibits come from the [saved Kaggle run](https://github.com/eiwik1402/clustering/blob/824d7fd/notebooks/kaggle/05_new_dataset.ipynb). "
+            "These exhibits come from the [saved Kaggle run](https://github.com/NMK2305/Group_02/blob/824d7fd/notebooks/kaggle/05_new_dataset.ipynb). "
             "DCRN-A leads over roughly the first 150 epochs, then falls behind. Higher silhouette favors DFCN. Lower Davies–Bouldin "
             "and higher Calinski–Harabasz favor DCRN-A. The PNG and six reported summaries are archived separately in `reference/`. "
             "Notebook 08 in formal mode measures new curves and geometry from training.",
@@ -426,7 +426,7 @@ def training_cells(book, kind, shared=False):
         "runtime",
         "Prepare optional training",
         "Review skips this setup. Training in a fresh runtime downloads a pinned [repository revision]"
-        "(https://github.com/eiwik1402/clustering/tree/824d7fdc7358b2fc955867686f597d3d3f9a0cdc). "
+        "(https://github.com/NMK2305/Group_02/tree/824d7fdc7358b2fc955867686f597d3d3f9a0cdc). "
         "Each required file is verified against its expected digest. The notebook supplies additional modules "
         "absent from that revision. To inspect one, print its source from `inputs['training']['extensions']`. "
         "An explicit local project folder or archive also works offline with the required data. Use a writable, persistent "

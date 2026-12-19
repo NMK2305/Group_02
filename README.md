@@ -42,7 +42,7 @@ Notebook 00 aggregates existing runs. The 180 main runs in 01 also appear in 06.
 2. For the original training schedule, select a GPU runtime and use `mode = "formal"`. Notebook 02 uses `"pilot"` for three seeds or `"full"` for ten. For large graphs, set `scope` to one dataset such as `"pubmed"`. Full runs can exceed a Colab session or its GPU memory. Set `training_directory` to persistent storage for long jobs.
 3. Fresh scores are saved separately under `runs/training/` by default. Notebook 06 trains the eleven additional readouts and combines complete runs with the archived core. Use 01 to retrain the three core methods. Student and grader reruns leave the public W&B records unchanged.
 
-The notebooks verify shared source files from a [fixed GitHub revision](https://github.com/eiwik1402/clustering/tree/824d7fdc7358b2fc955867686f597d3d3f9a0cdc).
+The notebooks verify shared source files from a [fixed GitHub revision](https://github.com/NMK2305/Group_02/tree/824d7fdc7358b2fc955867686f597d3d3f9a0cdc).
 Experiment-specific Python modules are included in each notebook under `inputs["training"]["extensions"]`.
 The loader downloads missing graph archives and checks their SHA-256 digests. The AMAP experiment also downloads the
 [released initialization](https://github.com/yueliu1999/DCRN/tree/189f6f389a3e4f13d4b855b0d1035560238ecbf8/model_pretrain) for one comparison.
@@ -62,10 +62,8 @@ See the [measurement guide](results/report/README.md), [training protocols](docs
 Use Python 3.11 or later. The following commands install the pinned environment and verify the notebooks.
 
 ```sh
-git clone https://github.com/eiwik1402/clustering.git
-cd clustering
-# Use the submission branch until the notebooks are merged into main.
-if [ ! -f notebooks/00_reproduce_report.ipynb ]; then git switch final-submission; fi
+git clone https://github.com/NMK2305/Group_02.git
+cd Group_02
 python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt

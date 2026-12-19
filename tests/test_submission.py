@@ -116,7 +116,7 @@ class SubmissionTests(unittest.TestCase):
     def test_github_training_without_project_or_upload(self):
         source = training_source("baselines")
         archive = io.BytesIO()
-        prefix = "clustering-" + source["revision"] + "/"
+        prefix = "Group_02-" + source["revision"] + "/"
         with ZipFile(archive, "w") as bundle:
             for name in source["github_files"]:
                 bundle.write(ROOT / name, prefix + name)
@@ -128,7 +128,7 @@ class SubmissionTests(unittest.TestCase):
                 project = locate_project(source=source)
             self.addCleanup(shutil.rmtree, project)
             self.assertIn(
-                "eiwik1402/clustering/zip/" + source["revision"],
+                "NMK2305/Group_02/zip/" + source["revision"],
                 fetch.call_args.args[0],
             )
             self.assertFalse((project / "unrelated.py").exists())

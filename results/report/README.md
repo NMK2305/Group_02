@@ -25,10 +25,10 @@ The two branches share earlier commits. The table distinguishes where the result
 | --- | --- | --- |
 | VII–VIII | 01 | The original benchmark archive comes from `feat/full-baselines` at `9463bca`. The neural runs record `048229e`, an ancestor of both branches. |
 | IX | 02 | The AMAP controls and interventions are in `feat/full-baselines` at `5bfb1a5`. |
-| X–XI | 03 | [Propagation and authors’ runs](https://github.com/eiwik1402/clustering/blob/824d7fd/notebooks/kaggle/02_ablation_dicr.ipynb) on `feat/experiments`. The 160 propagation runs record `50434e9`. The six view-specific runs record `eae9382`. Compare view-specific results only on seeds 0–2. The 40 authors’ GPU runs use the separate published implementation. |
-| XII | 04 | [SCR and FCR](https://github.com/eiwik1402/clustering/blob/824d7fd/notebooks/kaggle/03_ablation_scr_fcr.ipynb) on `feat/experiments`, run revision `eae9382`. Combine 128 original rows and 32 additional rows to cover seeds 0–9. Baseline-F-S is the two-loss Baseline-D in this study. The propagation study uses different checkpoints. |
-| XIII | 05 | [Edge ablation](https://github.com/eiwik1402/clustering/blob/824d7fd/notebooks/kaggle/04_custom_ablation.ipynb) on `feat/experiments`, run revision `ec7db00`. Each removed undirected edge accounts for two directed entries. |
-| XIV | 08 | [Wiki with one shared checkpoint](https://github.com/eiwik1402/clustering/blob/824d7fd/notebooks/kaggle/05_new_dataset.ipynb) on `feat/experiments`, run revision `ec7db00`. Use `wiki_shared` for both neural models. The independent raw K-means control uses the ten `wiki/K-Means` rows. |
+| X–XI | 03 | [Propagation and authors’ runs](https://github.com/NMK2305/Group_02/blob/824d7fd/notebooks/kaggle/02_ablation_dicr.ipynb) on `feat/experiments`. The 160 propagation runs record `50434e9`. The six view-specific runs record `eae9382`. Compare view-specific results only on seeds 0–2. The 40 authors’ GPU runs use the separate published implementation. |
+| XII | 04 | [SCR and FCR](https://github.com/NMK2305/Group_02/blob/824d7fd/notebooks/kaggle/03_ablation_scr_fcr.ipynb) on `feat/experiments`, run revision `eae9382`. Combine 128 original rows and 32 additional rows to cover seeds 0–9. Baseline-F-S is the two-loss Baseline-D in this study. The propagation study uses different checkpoints. |
+| XIII | 05 | [Edge ablation](https://github.com/NMK2305/Group_02/blob/824d7fd/notebooks/kaggle/04_custom_ablation.ipynb) on `feat/experiments`, run revision `ec7db00`. Each removed undirected edge accounts for two directed entries. |
+| XIV | 08 | [Wiki with one shared checkpoint](https://github.com/NMK2305/Group_02/blob/824d7fd/notebooks/kaggle/05_new_dataset.ipynb) on `feat/experiments`, run revision `ec7db00`. Use `wiki_shared` for both neural models. The independent raw K-means control uses the ten `wiki/K-Means` rows. |
 | Supplement | 06, 07 | Notebook 06 extends the benchmark to 14 methods. Notebook 07 descends from the Wiki notebook on `feat/full-baselines`. Its per-seed neural runs record `c9eb155` on `feat/experiments`. |
 
 See the [W&B index](wandb_runs.csv) for the experiment, dataset, model and seed of each run. The K-means control is indexed under notebook 07 and reused in 00 and 08.
@@ -37,7 +37,7 @@ See the [W&B index](wandb_runs.csv) for the experiment, dataset, model and seed 
 
 All 20 final neural scores in [additional_seeds.csv](additional_seeds.csv) use the same checkpoint. The final ACC means are 44.87% for DFCN and 44.03% for DCRN-A. The independent K-means control averages 31.28%. The draft’s 31.14% has no matching archived seed records. Keep the verified measurement visible.
 
-The saved outputs of the [original notebook](https://github.com/eiwik1402/clustering/blob/824d7fd/notebooks/kaggle/05_new_dataset.ipynb) at `824d7fd` supply three exhibits.
+The saved outputs of the [original notebook](https://github.com/NMK2305/Group_02/blob/824d7fd/notebooks/kaggle/05_new_dataset.ipynb) at `824d7fd` supply three exhibits.
 
 - [Peak ACC by seed](wiki_shared_peaks.csv) uses the percentages printed in the training log (cell index 6), rounded to two decimals. Each seed selects its own best labeled epoch. Averaging gives 48.69% for DFCN and 50.88% for DCRN-A. Only the final scores are used for paired tests.
 - [Internal metrics](wiki_shared_geometry.csv) transcribes the displayed mean and SD for ten seeds (cell index 8).

@@ -18,14 +18,14 @@ def fetch_training_project(source):
     from urllib.request import urlopen
 
     revision = source["revision"]
-    url = f"https://codeload.github.com/eiwik1402/clustering/zip/{revision}"
+    url = f"https://codeload.github.com/NMK2305/Group_02/zip/{revision}"
     print("Downloading training code from GitHub at", revision)
     with urlopen(url, timeout=90) as response:
         archive = BytesIO(response.read())
     files = {}
     with zipfile.ZipFile(archive) as bundle:
         for name, digest in source["github_files"].items():
-            content = bundle.read(f"clustering-{revision}/{name}")
+            content = bundle.read(f"Group_02-{revision}/{name}")
             if hashlib.sha256(content).hexdigest() != digest:
                 raise ValueError(f"GitHub source checksum mismatch for {name}")
             files[name] = content
