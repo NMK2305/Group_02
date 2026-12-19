@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import re
 import shutil
 import unittest
 from contextlib import chdir, redirect_stdout
@@ -33,10 +34,13 @@ from scripts.training_workflows import locate_project
 class SubmissionTests(unittest.TestCase):
     def test_colab_index(self):
         readme = (ROOT / "README.md").read_text()
-        prefix = "https://colab.research.google.com/github/eiwik1402/clustering/blob/final-submission/notebooks/"
-        self.assertEqual(readme.count(prefix), len(BOOKS))
-        for book in BOOKS:
-            self.assertIn(f"{prefix}{book}.ipynb", readme)
+        links = re.findall(
+            r"\]\(notebooks/([\w-]+)\.ipynb\) \| \[Open in Colab\]"
+            r"\(https://colab\.research\.google\.com/drive/([\w-]+)\?usp=sharing\)",
+            readme,
+        )
+        self.assertCountEqual([book for book, _ in links], BOOKS.keys())
+        self.assertEqual(len({file_id for _, file_id in links}), len(BOOKS))
         self.assertIn("results/report/wandb_runs.csv", readme)
 
     def test_tracking_index(self):
