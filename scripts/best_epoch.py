@@ -39,6 +39,12 @@ DCRN-A, trừ L_R tính riêng cho từng view trên đồ thị của chính vi
 ½[JSD(Z^v1, AᵐZ^v1) + JSD(Z^v2, AᵈZ^v2)], thay cho JSD(Z, ÃZ) trên Z hợp nhất. Mã gốc cũng tính L_R
 theo từng view với đồ thị của view (trên các lớp IGAE). Mục đích: kiểm tra giả thuyết DCRN-A sụp trên
 DBLP và AMAP vì L_R trên Ã mâu thuẫn với hai view dùng Aᵐ và Aᵈ.
+
+Ablation tự thiết kế (notebook 04): cách bỏ cạnh của mã gốc gần như không bỏ liên kết nào
+(DBLP 0/7.056, ACM 1/26.256), nên DCRN-A và Random-10 trùng nhau. Hai mô hình thêm theo cách hiểu thứ
+hai của câu "the lowest 10% linkage relation would be manually removed": bỏ 10% số cạnh đang có.
+Edge-10 bỏ 10% số cạnh (vô hướng) có cosine thấp nhất giữa hai đầu mút; Random-E10 bỏ ngẫu nhiên đúng
+số cạnh đó. Đồ thị sau khi bỏ vẫn đối xứng. Mọi thứ khác giống DCRN-A của cùng seed.
 """
 
 import argparse
@@ -77,6 +83,11 @@ PIPELINE = "aligned-v1"
 # tiến trình này (không sửa scripts/formal.py), nhưng không thêm vào STUDIES nên s.train() không chạy nó.
 VIEW = "DCRN-A-V"
 formal.MODELS[VIEW] = "Baseline-P-D"
+# Ablation tự thiết kế: bỏ đúng 10% số cạnh, theo cosine (EDGE) hoặc ngẫu nhiên (EDGE_RANDOM). Thêm vào
+# study custom trong tiến trình này; scripts/formal.py và notebook 01 không đổi.
+EDGE, EDGE_RANDOM = "Edge-10", "Random-E10"
+formal.MODELS[EDGE] = formal.MODELS[EDGE_RANDOM] = "Baseline-P-D"
+formal.STUDIES["custom"] = (formal.STUDIES["custom"][0], (*formal.STUDIES["custom"][1], EDGE, EDGE_RANDOM))
 SEEDS = formal.SEEDS
 PRETRAIN_SEED = 1
 SCHEDULE = dict(ae=100, igae=50, joint=100, finetune=400)
@@ -203,6 +214,44 @@ def drop_edges(adjacency, z_igae, fraction, *, random=False, seed=0):
     keep = ~removed
     graph = sparse.csr_matrix((np.ones(keep.sum(), np.float32), (rows[keep], cols[keep])), shape=(n, n))
     return graph, count
+
+
+def drop_edge_share(adjacency, z_igae, fraction, *, random=False, seed=0):
+    """Remove a share of the existing edges: the least cosine-similar ones, or random ones.
+
+    Each undirected edge {i, j} is scored by the cosine similarity of the
+    clean IGAE embeddings of i and j, and the round(fraction * E) edges with
+    the lowest score are removed in both directions. With random=True the
+    same number of edges is removed uniformly instead.
+
+    Args:
+        adjacency: Raw binary symmetric adjacency (CSR, no self-loops), shape (N, N).
+        z_igae: Clean IGAE embedding used for the similarity, shape (N, k).
+        fraction: Share of undirected edges to remove.
+        random: Remove the same number of edges at random.
+        seed: Seed for the random control.
+
+    Returns:
+        Tuple (graph, removed): the symmetric masked adjacency (CSR) and the
+        number of removed directed links (twice the removed edges).
+    """
+    n = adjacency.shape[0]
+    upper = sparse.triu(adjacency, k=1).tocoo()
+    rows, cols = upper.row, upper.col
+    count = int(round(fraction * len(rows)))
+    if random:
+        drop = np.random.default_rng(seed).choice(len(rows), count, replace=False)
+    else:
+        unit = F.normalize(z_igae, dim=1)
+        score = torch.cat([(unit[torch.as_tensor(rows[i:i + 65536], device=unit.device)]
+                            * unit[torch.as_tensor(cols[i:i + 65536], device=unit.device)]).sum(1)
+                           for i in range(0, len(rows), 65536)])
+        drop = torch.argsort(score, stable=True)[:count].cpu().numpy()
+    keep = np.ones(len(rows), dtype=bool)
+    keep[drop] = False
+    r, c = rows[keep], cols[keep]
+    graph = sparse.csr_matrix((np.ones(2 * len(r), np.float32), (np.r_[r, c], np.r_[c, r])), shape=(n, n))
+    return graph, 2 * count
 
 
 def readout(z, groups):
@@ -493,8 +542,11 @@ def run_dataset_seed(root, dataset, seed, models, device, smoke, wandb, online):
         lr = runner.LEARNING_RATES[dataset]
         for name in todo:
             variant = formal.MODELS[name]
-            random = name == formal.RANDOM
-            reduced, removed = drop_edges(graphs.adjacency, z_igae, EDGE_DROP, random=random, seed=seed)
+            random = name in (formal.RANDOM, EDGE_RANDOM)
+            if name in (EDGE, EDGE_RANDOM):
+                reduced, removed = drop_edge_share(graphs.adjacency, z_igae, EDGE_DROP, random=random, seed=seed)
+            else:
+                reduced, removed = drop_edges(graphs.adjacency, z_igae, EDGE_DROP, random=random, seed=seed)
             masked = sparse_tensor(symmetric_with_loops(reduced), device)
             model = build_model(x.shape[1], classes, len(x), device)
             model.load_state_dict(state)
@@ -514,7 +566,9 @@ def run_dataset_seed(root, dataset, seed, models, device, smoke, wandb, online):
                 pipeline=PIPELINE, dataset=dataset, dataset_sha256=graph.spec.sha256, seed=seed,
                 experiment=name, variant=variant, smoke=smoke, epoch=schedule["finetune"],
                 correlation_mode="aligned", propagation_mode="views" if name == VIEW else "fused", gamma=GAMMA,
-                edge_mode="random" if random else "similarity", links_removed=removed, config=config,
+                edge_mode="random" if random else "similarity",
+                edge_rule="edges" if name in (EDGE, EDGE_RANDOM) else "nodes", links_removed=removed,
+                links_total=int(graphs.adjacency.nnz), config=config,
                 checkpoint_sha256=digest, device=device, torch_version=str(torch.__version__),
                 git_head=git_head(), scores={k: v for k, v in final.items() if k != "epoch"}, best=best,
                 losses=losses, gradients=[]))

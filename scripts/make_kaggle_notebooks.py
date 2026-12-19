@@ -48,7 +48,7 @@ Nhóm tự cài DCRN dựa trên mô tả của `paper/DCRN.pdf`. Ở những ch
 | Điểm chính thức | K-means (20 lần khởi tạo) trên Z của lượt huấn luyện thứ 400 | BB (thời điểm), MG (embedding) |
 | Điểm "tốt nhất" | epoch có ACC cao nhất, báo cáo riêng | MG |
 
-**Ghi chú về bỏ cạnh.** Cách chọn của mã gốc xét 10% *số nút* ít tương đồng nhất với mỗi nút, mà hàng xóm của một nút hầu như không rơi vào nhóm đó. Sau khi pretrain đủ lịch (seed 0, CPU), cách này bỏ 0/7.056 liên kết trên DBLP, 0/9.104 trên CITE và 1/26.256 trên ACM, nên Aᵐ gần như trùng Ã đối xứng và view thứ nhất chỉ khác view gốc ở nhiễu đặc trưng. Bài báo viết "the lowest 10% linkage relation would be manually removed", có thể hiểu là bỏ 10% số cạnh; nhóm giữ cách của mã gốc. Số liên kết thực sự bị bỏ ghi ở trường `links_removed` trong file kết quả của từng mô hình.
+**Ghi chú về bỏ cạnh.** Cách chọn của mã gốc xét 10% *số nút* ít tương đồng nhất với mỗi nút, mà hàng xóm của một nút hầu như không rơi vào nhóm đó. Sau khi pretrain đủ lịch (seed 0, CPU), cách này bỏ 0/7.056 liên kết trên DBLP, 0/9.104 trên CITE, 1/26.256 trên ACM và 10/238.162 trên AMAP, nên Aᵐ gần như trùng Ã đối xứng và view thứ nhất chỉ khác view gốc ở nhiễu đặc trưng. Bài báo viết "the lowest 10% linkage relation would be manually removed", có thể hiểu là bỏ 10% số cạnh; nhóm giữ cách của mã gốc. Số liên kết thực sự bị bỏ ghi ở trường `links_removed` trong file kết quả của từng mô hình.
 
 **Còn khác mã gốc** (bài báo nêu rõ nên theo bài báo): mã gốc chuẩn hoá Aᵐ theo hàng, tính L_N và L_F riêng cho nhánh AE và IGAE với trọng số theo tập, tính L_R trên các lớp IGAE, và do thứ tự tham số khi gọi hàm, view đầu tiên thực ra dùng Aᵈ. Ngoài ra mã gốc chạy PyTorch 1.8 trên RTX 3090, dùng trọng số pretrain có sẵn và chọn epoch tốt nhất bằng nhãn. Mã gốc chạy lại trong notebook 02 (mục 4) để so trực tiếp.
 
@@ -147,10 +147,17 @@ Hình 5 không in số liệu. Giá trị để so: Baseline và Baseline-F-S l�
         study="custom", datasets=["dblp", "acm"],
         title="""# Thực nghiệm 4: Bỏ cạnh theo độ tương đồng hay ngẫu nhiên (ablation tự thiết kế)
 
-Graph Distortion Module bỏ các liên kết ít tương đồng nhất theo cosine (Eq. 2): với mỗi nút, bỏ liên kết tới 10% số nút ít tương đồng nhất, như mã gốc. Tiêu chí này có quan trọng không, hay bỏ ngẫu nhiên cũng đủ? **DCRN-A** bỏ theo độ tương đồng; **Random-10** bỏ ngẫu nhiên đúng số liên kết đó. Phần còn lại giữ nguyên, hai mô hình dùng chung checkpoint pretrain và tâm cụm ban đầu trong từng seed. Dữ liệu: DBLP (thưa, 3.528 cạnh) và ACM (dày hơn, 13.128 cạnh). Bài báo không thử bỏ ngẫu nhiên, nên chỉ DCRN-A có giá trị để so.
+Graph Distortion Module bỏ các liên kết ít tương đồng nhất theo cosine (Eq. 2). Tiêu chí cosine có quan trọng không, hay bỏ ngẫu nhiên cũng đủ, và bỏ cạnh có giúp gì so với không bỏ? Bài báo không thử bỏ ngẫu nhiên. Mọi mô hình dưới đây là DCRN-A đầy đủ, chỉ khác cách tạo Aᵐ; trong từng seed chúng dùng chung checkpoint pretrain, tâm cụm ban đầu và lịch huấn luyện. Dữ liệu: DBLP (thưa, 3.528 cạnh) và ACM (dày hơn, 13.128 cạnh).
 
-**Lưu ý trước khi chạy.** Kiểm tra trên seed 0 cho thấy cách bỏ cạnh của mã gốc gần như không bỏ liên kết nào (DBLP 0/7.056, ACM 1/26.256; xem mục *Cách cài đặt*). Khi đó Random-10 cũng bỏ đúng số liên kết ấy, nên hai mô hình gần như trùng nhau. Kết quả của thực nghiệm này chủ yếu cho thấy Aᵐ của mã gốc không tạo ra biến dạng cấu trúc; đọc cùng trường `links_removed`.""",
-        notes="""Gợi ý: nếu bỏ ngẫu nhiên ngang bỏ theo độ tương đồng, lợi ích của $A^m$ đến từ bản thân việc nhiễu cấu trúc chứ không phải từ tiêu chí. Liên hệ với mật độ đồ thị và số liên kết thực sự bị bỏ (trường `links_removed` trong file kết quả của từng mô hình).""",
+| Mô hình | Cách bỏ cạnh |
+|---|---|
+| **DCRN-A** | như mã gốc: với mỗi nút, bỏ liên kết tới 10% *số nút* ít tương đồng nhất |
+| **Random-10** | bỏ ngẫu nhiên đúng số liên kết của DCRN-A |
+| **Edge-10** | bỏ 10% *số cạnh đang có* có cosine thấp nhất giữa hai đầu mút (cách hiểu thứ hai của câu "the lowest 10% linkage relation would be manually removed") |
+| **Random-E10** | bỏ ngẫu nhiên đúng số cạnh của Edge-10 |
+
+**Vì sao có hai cặp.** Cách của mã gốc gần như không bỏ liên kết nào (DBLP 0/7.056, ACM 1/26.256; xem mục *Cách cài đặt*), nên DCRN-A và Random-10 trùng nhau và cặp này không trả lời được câu hỏi. Cặp Edge-10 / Random-E10 thực sự bỏ khoảng 10% cạnh (DBLP khoảng 353, ACM khoảng 1.313 cạnh), nên mới so được tiêu chí cosine với ngẫu nhiên. So Edge-10 và Random-E10 với DCRN-A cho biết bỏ cạnh thật sự giúp hay hại so với gần như không bỏ. Số liên kết thực sự bị bỏ in ở mục 4 (trường `links_removed`).""",
+        notes="""Gợi ý: (1) Random-E10 − Edge-10: nếu xấp xỉ 0, tiêu chí cosine không quan trọng, lợi ích (nếu có) đến từ bản thân việc nhiễu cấu trúc. (2) Edge-10 − DCRN-A: bỏ cạnh thật sự giúp hay hại; lưu ý DCRN-A sụp trên DBLP vì cách đặt L_R (notebook 02), nên so cả điểm cuối lẫn đường ACC theo epoch. (3) So DBLP (thưa) với ACM (dày): bỏ 10% cạnh trên đồ thị thưa dễ làm rời nút hơn. (4) DCRN-A − Random-10 xấp xỉ 0 là do gần như không có cạnh nào bị bỏ, không phải kết luận về phương pháp.""",
     ),
     "05_new_dataset.ipynb": dict(
         study="wiki", datasets=["wiki"], attributes=True,

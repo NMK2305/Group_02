@@ -32,7 +32,7 @@ import numpy as np
 import pandas as pd
 from IPython.display import Markdown, display
 
-from scripts.best_epoch import PIPELINE, VIEW
+from scripts.best_epoch import EDGE, EDGE_RANDOM, PIPELINE, VIEW
 from scripts.formal import FROZEN, STUDIES, runner
 from src.data.download import PROJECT
 
@@ -64,10 +64,11 @@ STUDY = {
         figure="Hình 5",
     ),
     "custom": dict(
-        order=["DCRN-A", "Random-10"],
+        order=["DCRN-A", "Random-10", EDGE, EDGE_RANDOM],
         refs={"DCRN-A": (4, "DCRN-A")},
         extra={},
-        names={"DCRN-A": "độ tương đồng", "Random-10": "ngẫu nhiên"},
+        names={"DCRN-A": "theo nút, cosine", "Random-10": "theo nút, ngẫu nhiên",
+               EDGE: "10% cạnh, cosine", EDGE_RANDOM: "10% cạnh, ngẫu nhiên"},
         figure="ablation tự thiết kế",
     ),
     "wiki": dict(order=["K-Means", "DFCN", "DCRN-A"], refs={}, extra={}, names={}, figure="Wiki"),
@@ -936,23 +937,71 @@ class Session:
                                  check(fs, f, float.__ge__), check(f, base, float.__lt__)]}).set_index(
             "nhận định của bài báo (ACC)")
 
+    # Các cặp so sánh của ablation tự thiết kế: (mô hình, mốc, ý nghĩa).
+    CUSTOM_PAIRS = (
+        ("Random-10", "DCRN-A", "cách của mã gốc: ngẫu nhiên − cosine"),
+        (EDGE_RANDOM, EDGE, "bỏ 10% cạnh: ngẫu nhiên − cosine"),
+        (EDGE, "DCRN-A", "bỏ 10% cạnh theo cosine − gần như không bỏ"),
+        (EDGE_RANDOM, "DCRN-A", "bỏ 10% cạnh ngẫu nhiên − gần như không bỏ"),
+    )
+
+    def _links_removed(self, ds):
+        """Return the mean number of removed links per model of one dataset, from the run records."""
+        rows = {}
+        for model in self.cfg["order"]:
+            counts, total = [], None
+            for path in (self.runs_root / "runs" / ds).glob(f"*/seed-*/{model}.json"):
+                record = json.loads(path.read_text())
+                counts.append(record.get("links_removed"))
+                total = record.get("links_total", total)
+            counts = [c for c in counts if c is not None]
+            if counts:
+                rows[self._label(model)] = {"liên kết bị bỏ (tb)": round(float(np.mean(counts)), 1),
+                                            "tổng liên kết": total}
+        if not rows:
+            return None
+        table = pd.DataFrame(rows).T
+        # Lần chạy cũ không ghi links_total; mọi mô hình của một tập có cùng tổng.
+        table["tổng liên kết"] = table["tổng liên kết"].fillna(table["tổng liên kết"].max())
+        return table
+
     def _paired_test(self, ds):
+        """Print the paired ACC tests of the custom ablation and the removed links per model.
+
+        Args:
+            ds: Dataset key.
+
+        Returns:
+            None.
+        """
         from scipy.stats import ttest_rel, wilcoxon
+        links = self._links_removed(ds)
+        if links is not None:
+            display(Markdown("Số liên kết có hướng thực sự bị bỏ, trung bình qua các seed:"))
+            display(links)
         if self.endpoints is None:
             return
         acc = self.endpoints[self.endpoints.dataset == ds].pivot(index="seed", columns="model", values="acc")
-        if not {"DCRN-A", "Random-10"} <= set(acc.columns):
-            return
-        both = acc[["DCRN-A", "Random-10"]].dropna()
-        if len(both) < 2:
-            print("Cần ít nhất 2 seed có cả hai mô hình để kiểm định.")
-            return
-        diff = 100 * (both["Random-10"] - both["DCRN-A"])
-        t = ttest_rel(both["Random-10"], both["DCRN-A"])
-        text = f"Random-10 − DCRN-A: ACC {diff.mean():+.2f} điểm % trên {len(both)} seed; t ghép cặp p = {t.pvalue:.3f}"
-        if (diff != 0).any():
-            text += f"; Wilcoxon p = {wilcoxon(both['Random-10'], both['DCRN-A']).pvalue:.3f}"
-        print(text)
+        rows = {}
+        for model, ref, meaning in self.CUSTOM_PAIRS:
+            if not {model, ref} <= set(acc.columns):
+                continue
+            both = acc[[model, ref]].dropna()
+            if len(both) < 2:
+                continue
+            diff = 100 * (both[model] - both[ref])
+            row = {"ý nghĩa": meaning, "n": len(both), "ΔACC (điểm %)": round(diff.mean(), 2),
+                   "thắng": f"{int((diff > 0).sum())}/{len(both)}", "t ghép cặp p": NAN, "Wilcoxon p": NAN}
+            if (diff != 0).any():
+                row["t ghép cặp p"] = round(ttest_rel(both[model], both[ref]).pvalue, 4)
+                row["Wilcoxon p"] = round(wilcoxon(both[model], both[ref]).pvalue, 4)
+            rows[f"{model} − {ref}"] = row
+        if rows:
+            display(Markdown("Kiểm định ghép cặp trên ACC cuối (cùng seed, cùng checkpoint). "
+                             "p trống: mọi chênh lệch bằng 0."))
+            display(pd.DataFrame(rows).T)
+        else:
+            print("Cần ít nhất 2 seed có cả hai mô hình của một cặp để kiểm định.")
 
     def _summary_gains(self):
         """Mức tăng ACC so với DFCN (Baseline) của nhóm và của bài báo, trên các tập đã có."""
