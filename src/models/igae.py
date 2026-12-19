@@ -73,7 +73,16 @@ class IGAE(nn.Module):
         self.decoder = _GraphStack(widths[::-1], activation, decoder=True)
 
     def forward(self, x: Tensor, adj: Tensor) -> tuple[Tensor, Tensor]:
-        """Return graph embeddings and reconstructed weighted node attributes."""
+        """Return graph embeddings and reconstructed weighted node attributes.
+
+        Args:
+            x: Node features, shape (N, input_dim).
+            adj: Normalized adjacency, shape (N, N).
+
+        Returns:
+            Tuple (z, z_hat): graph embeddings (N, latent_dim) and the decoder's
+            reconstruction of A X, shape (N, input_dim).
+        """
         z = self.encoder(x, adj)
         return z, self.decoder(z, adj)
 
@@ -81,7 +90,16 @@ class IGAE(nn.Module):
 def reconstruct_adjacency(
     z_igae: Tensor, z_hat: Tensor, *, sigmoid: bool = False
 ) -> Tensor:
-    """Materialize both inner products for inspection on small graphs only."""
+    """Materialize both inner products for inspection on small graphs only.
+
+    Args:
+        z_igae: Encoder embeddings, shape (N, k).
+        z_hat: Decoder outputs, shape (N, d).
+        sigmoid: Apply a sigmoid to each inner product before summing.
+
+    Returns:
+        Dense reconstructed adjacency, shape (N, N).
+    """
     encoder = z_igae @ z_igae.T
     decoder = z_hat @ z_hat.T
     if sigmoid:

@@ -156,14 +156,26 @@ def compare_amap(studies, shares):
 def compare_components(studies):
     """Within each ablation, vary one component at a time on identical seeds."""
     pairs = [
+        ("edges", "Edge-10", "Random-E10"),
+        ("edges", "Edge-10", "DCRN-A"),
+        ("edges", "Random-E10", "DCRN-A"),
+        ("wiki_shared", "DCRN-A", "DFCN"),
+        ("propagation", "Baseline-D", "DFCN"),
+        ("propagation", "Baseline-P", "DFCN"),
         ("propagation", "DCRN-A", "Baseline-D"),
         ("correlation", "Baseline-S", "DFCN"),
         ("correlation", "Baseline-D", "Baseline-S"),
         ("correlation", "Baseline-D", "Baseline-F"),
     ]
+    pairs += [
+        ("correlation_ten", model, ref)
+        for name, model, ref in pairs
+        if name == "correlation"
+    ]
     return [
         dict(study=name, **paired_scores(studies[name], ds, model, ref))
         for name, model, ref in pairs
+        if name in studies
         for ds in studies[name]["datasets"]
     ]
 

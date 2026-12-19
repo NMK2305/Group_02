@@ -13,6 +13,10 @@ the tables requires no W&B login.
 | [AMAP stages](../table3/diagnostics/amap.csv) and [scale](../table3/amap_balance.csv) | 10 seeds | The original joint checkpoints. The scale comparison uses the full graph. |
 | [AMAP interventions](../table3/analysis/amap_colab_full/scores.csv) | 140 | 7 configurations × 10 seeds × 2 stages. Seeds 0–2 were the pilot. |
 
+[Additional seeds](additional_seeds.csv) preserves 52 more W&B endpoints from the experiments branch.
+Notebook 04 adds seeds 8 and 9 for each of four correlations and four graphs. The checkpoint for each graph matches seeds 0–7.
+Notebook 08 evaluates DFCN and DCRN-A with PCA-100 and one shared Wiki checkpoint over ten seeds. The report tables keep the original eight-seed correlation comparison and per-seed Wiki protocol.
+
 ## Selecting the rows
 
 - The propagation study has 160 runs, four configurations on four graphs with ten seeds each.
@@ -39,5 +43,5 @@ references. Signed gaps and absolute relative errors use unrounded means.
 [Class counts](wiki_class_counts.csv) come from the validated Wiki graph.
 The [accuracy chart](wiki_accuracy_figure.png) is the original report image.
 The [geometry summary](wiki_geometry_as_reported.csv) transcribes the printed aggregate values.
-Neither exhibit is calculated from the final external scores. Run the [Wiki notebook](../../notebooks/05_wiki_transfer.ipynb)
+Neither exhibit is calculated from the final external scores. Run the [Wiki notebook](../../notebooks/07_wiki_transfer.ipynb)
 in formal mode to measure a new curve and final silhouette, Davies–Bouldin and Calinski–Harabasz scores.

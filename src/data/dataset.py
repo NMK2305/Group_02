@@ -107,6 +107,21 @@ def load_dataset(
     The data root holds raw archives and a versioned processed cache. Offline
     forbids network access. Refresh rebuilds the cache from the verified source.
     Strict mode rejects any discrepancy with DCRN Table 2.
+
+    Args:
+        name: Dataset key from configs/datasets.json, e.g. "dblp" or "wiki".
+        root: Data directory holding raw/ and processed/.
+        offline: Fail instead of downloading a missing archive.
+        refresh: Rebuild the processed cache from the raw archive.
+        strict_paper: Raise instead of warning when edge counts differ from Table 2.
+
+    Returns:
+        GraphDataset with CSR features (N, d), binary symmetric CSR adjacency
+        (N, N) and int64 labels (N,) in a fixed node order.
+
+    Raises:
+        ValueError: For an unknown name, an invalid cache or invalid data.
+        FileNotFoundError: If offline and the archive is missing.
     """
     try:
         spec = DATASETS[name.lower()]

@@ -19,9 +19,11 @@ from scripts.ablation_study import drop_edge_share, drop_edges
 from scripts.build_notebooks import (
     BOOKS,
     REPORT_BOOK,
-    KAGGLE_BOOK,
     BASELINE_BOOK,
     ROOT,
+    REPORT,
+    read,
+    sources,
     training_source,
 )
 from scripts.package_submission import build
@@ -29,6 +31,54 @@ from scripts.training_workflows import locate_project
 
 
 class SubmissionTests(unittest.TestCase):
+    def test_colab_index(self):
+        readme = (ROOT / "README.md").read_text()
+        prefix = "https://colab.research.google.com/github/eiwik1402/clustering/blob/final-submission/notebooks/"
+        self.assertEqual(readme.count(prefix), len(BOOKS))
+        for book in BOOKS:
+            self.assertIn(f"{prefix}{book}.ipynb", readme)
+        self.assertIn("results/report/wandb_runs.csv", readme)
+
+    def test_tracking_index(self):
+        data = sources()
+        runs = read(REPORT / "wandb_runs.csv")
+        self.assertEqual(len({r["url"] for r in runs}), len(runs))
+        self.assertTrue(all(r["url"].startswith("https://wandb.ai/") for r in runs))
+
+        def keys(rows):
+            return {(r["dataset"], r["model"], int(r["seed"])) for r in rows}
+
+        for name, groups in {
+            "full": ["main", "baselines"],
+            "propagation": ["propagation"],
+            "correlation_ten": ["correlation"],
+            "edges": ["edges"],
+            "wiki": ["wiki", "wiki_attributes"],
+            "wiki_shared": ["wiki_shared"],
+            "final": ["amap_interventions"],
+        }.items():
+            with self.subTest(name=name):
+                indexed = [r for r in runs if r["study"] in groups]
+                self.assertEqual(keys(indexed), keys(data[name]["rows"]))
+                self.assertEqual(len(indexed), len(data[name]["rows"]))
+        for study, count in {
+            "view": 6,
+            "amap_diagnostics": 10,
+            "authors": 40,
+            "author_cpu": 1,
+        }.items():
+            self.assertEqual(sum(r["study"] == study for r in runs), count)
+
+    def test_ten_seed_extensions(self):
+        data = sources()
+        self.assertEqual(data["correlation_ten"]["seeds"], list(range(10)))
+        self.assertEqual(
+            [r for r in data["correlation_ten"]["rows"] if int(r["seed"]) < 8],
+            data["correlation"]["rows"],
+        )
+        self.assertEqual(data["wiki_shared"]["models"], ["DFCN", "DCRN-A"])
+        self.assertEqual(len(data["wiki_shared"]["rows"]), 20)
+
     def test_submission_zip_and_nested_launch(self):
         with TemporaryDirectory() as tmp:
             package = build(Path(tmp) / "project.zip")
@@ -48,7 +98,7 @@ class SubmissionTests(unittest.TestCase):
                     )
             root = locate_project(package)
             try:
-                with chdir(root / "notebooks/kaggle"):
+                with chdir(root / "notebooks"):
                     restored = locate_project()
                     self.addCleanup(shutil.rmtree, restored)
                     self.assertTrue((restored / "configs/datasets.json").is_file())
@@ -113,8 +163,6 @@ class SubmissionTests(unittest.TestCase):
                     exec("".join(cell["source"]), state)
                     if cell["id"] == "settings":
                         state["mode"] = "smoke"
-                        if book == KAGGLE_BOOK:
-                            state.update(study="wiki", scope="wiki")
                         if book == BASELINE_BOOK:
                             state.update(mode="formal", scope="pubmed+corafull")
                 prepare.assert_called_once()

@@ -135,6 +135,7 @@ class NotebookTablesTest(unittest.TestCase):
 
     def test_large_graph_scope_and_filtered_exports(self):
         from scripts.training_workflows import baseline_plan, export_baselines
+        from scripts.table3_run import fingerprint
 
         with TemporaryDirectory() as tmp:
             previous = Path(tmp)
@@ -163,7 +164,7 @@ class NotebookTablesTest(unittest.TestCase):
                             seed=0,
                             config=dict(smoke=False),
                             dataset_sha256=specs["pubmed"]["sha256"],
-                            source="453b67cb07906d34427520d202c19c63efc6eae093b6247dcf15cb402b1dd52f",
+                            source=fingerprint(),
                         ),
                     )
                     (legacy / (row["model"] + ".json")).write_text(json.dumps(record))

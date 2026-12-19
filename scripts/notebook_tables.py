@@ -138,4 +138,25 @@ def rebuild(studies, output, show=True):
         write_rows(output / f"{name}-metrics.csv", summary)
         if show:
             show_table(name, display_rows)
+            if "paper_pct" in summary[0]:
+                show_table(
+                    name + " compared with the paper",
+                    [
+                        {
+                            k: round(v, 3) if isinstance(v, float) else v
+                            for k, v in r.items()
+                            if k
+                            in (
+                                "dataset",
+                                "model",
+                                "metric",
+                                "mean_pct",
+                                "paper_pct",
+                                "gap_pp",
+                                "relative_error_pct",
+                            )
+                        }
+                        for r in summary
+                    ],
+                )
     return tables

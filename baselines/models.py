@@ -117,8 +117,8 @@ class Attention(nn.Module):
     def forward(self, x, edges, transition):
         i, j = edges
         z = self.project(x)
-        l, r = self.score(z).unbind(1)
-        e = F.leaky_relu((l[i] + r[j]) * transition, negative_slope=0.2)
+        left, right = self.score(z).unbind(1)
+        e = F.leaky_relu((left[i] + right[j]) * transition, negative_slope=0.2)
         maximum = e.new_full((len(x),), -torch.inf).scatter_reduce_(
             0, i, e.detach(), reduce="amax"
         )

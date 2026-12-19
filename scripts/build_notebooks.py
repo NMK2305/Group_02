@@ -47,15 +47,20 @@ MATCH = dict(
 REPORT_BOOK = "00_reproduce_report"
 CORE_BOOK = "01_main_clustering_comparison"
 AMAP_BOOK = "02_amap_pretraining_and_fusion"
-ABLATION_BOOK = "03_correlation_propagation_and_edge_ablations"
-BASELINE_BOOK = "04_full_baseline_comparison"
-WIKI_BOOK = "05_wiki_transfer"
-KAGGLE_BOOK = "kaggle/main_and_wiki_comparisons"
+PROPAGATION_BOOK = "03_propagation_ablation"
+CORRELATION_BOOK = "04_correlation_ablation"
+EDGE_BOOK = "05_edge_removal"
+BASELINE_BOOK = "06_full_baseline_comparison"
+WIKI_BOOK = "07_wiki_transfer"
+SHARED_BOOK = "08_wiki_shared_pretraining"
 
 BOOKS = {
     CORE_BOOK: ["main"],
     AMAP_BOOK: ["branches", "fixed", "joint", "final", "followup"],
-    ABLATION_BOOK: ["propagation", "view", "correlation", "edges", "selection"],
+    PROPAGATION_BOOK: ["propagation", "view", "selection"],
+    CORRELATION_BOOK: ["correlation_ten", "correlation"],
+    EDGE_BOOK: ["edges"],
+    SHARED_BOOK: ["wiki_shared"],
     BASELINE_BOOK: ["full", "large_graphs"],
     WIKI_BOOK: ["wiki"],
     REPORT_BOOK: [
@@ -72,7 +77,6 @@ BOOKS = {
         "full",
         "wiki",
     ],
-    KAGGLE_BOOK: ["main", "wiki"],
 }
 
 
@@ -172,6 +176,18 @@ def sources():
         n=8,
         references={"Baseline-D": "Baseline-S"},
     )
+    extra = read(REPORT / "additional_seeds.csv")
+    shared = [r for r in extra if r["study"] == "wiki_shared"]
+    combined = cohort("correlation") + [r for r in extra if r["study"] == "correlation"]
+    data["wiki_shared"] = study(
+        shared, ["wiki"], ["DFCN", "DCRN-A"], references={"DCRN-A": "DFCN"}
+    )
+    data["correlation_ten"] = study(
+        combined,
+        GRAPHS[:4],
+        data["correlation"]["models"],
+        references={"Baseline-D": "Baseline-S"},
+    )
     data["edges"] = study(
         cohort("edges"),
         ["dblp", "acm"],
@@ -207,7 +223,8 @@ def sources():
     for name, rows in [
         ("propagation", cohort("propagation")),
         ("view", view),
-        ("correlation", cohort("correlation")),
+        ("correlation", combined),
+        ("wiki_shared", shared),
         ("edges", cohort("edges")),
     ]:
         for d in {r["dataset"] for r in rows}:
@@ -355,10 +372,25 @@ DESCRIPTIONS = {
         "Investigate the AMAP accuracy gap",
         "Do improvements at pretraining persist after fine-tuning? Start with attribute, graph and fused embeddings from ten original checkpoints. Then test seven configurations in a separate run and check whether effects on three pilot seeds persist on seven additional seeds.",
     ),
-    ABLATION_BOOK: (
+    PROPAGATION_BOOK: (
         "components",
-        "Isolate correlation, propagation and edge removal",
-        "Compare matched variants on DBLP, CITE, ACM and AMAP. Distinguish the effects of individual losses, the propagation target, and how edges are selected. The edge study is restricted to DBLP and ACM. Compare final and label-selected accuracy separately.",
+        "Separate dual correlation reduction from propagation",
+        "Reproduce Table 4 on four graphs. Compare the two components separately and together. Test a different propagation target on two graphs, then compare final and label-selected scores with the authors’ implementation.",
+    ),
+    CORRELATION_BOOK: (
+        "components",
+        "Which correlation loss helps clustering?",
+        "Compare sample and feature correlation reduction with their combination on four graphs. Use the complete ten-seed experiment and show the earlier eight-seed subset separately so the report can be checked.",
+    ),
+    EDGE_BOOK: (
+        "components",
+        "Does cosine similarity help select edges to remove?",
+        "This custom ablation separates the number of links removed from the choice of links. Compare cosine-based and random deletion under the same budget on DBLP and ACM.",
+    ),
+    SHARED_BOOK: (
+        "components",
+        "Wiki with a single shared checkpoint",
+        "Test transfer to Wiki with PCA-100 and one pretrained checkpoint for all seeds. Compare the two models under the same schedule. Notebook 07 trains a new checkpoint for each seed and evaluates clean inputs, so its scores must stay separate.",
     ),
     BASELINE_BOOK: (
         "baselines",
@@ -369,11 +401,6 @@ DESCRIPTIONS = {
         "wiki",
         "Evaluate transfer to Wiki",
         "Test the DBLP learning rate and diffusion setting on an unseen graph with 17 classes. The neural models share the same initial checkpoint within each seed. Compare their final cluster assignments and test the accuracy difference over ten pairs.",
-    ),
-    KAGGLE_BOOK: (
-        "kaggle",
-        "Main and Wiki comparisons on Kaggle",
-        "Review all six benchmark graphs and the Wiki transfer results. Training works in Colab or Kaggle with Internet access. Choose one graph at a time or attach an offline project folder.",
     ),
 }
 
@@ -398,7 +425,6 @@ def training_source(kind):
     modules = {
         "main": ["run_dcrn"],
         "wiki": ["run_dcrn", "wiki_evaluation"],
-        "kaggle": ["run_dcrn", "wiki_evaluation"],
         "amap": [
             "run_dcrn",
             "amap_gap",
@@ -413,7 +439,7 @@ def training_source(kind):
     if kind == "baselines":
         extensions.extend(sorted((ROOT / "baselines").glob("*.py")))
     return dict(
-        revision="438a84fda3ecd35f64cd8ab39211aee3c638d4d2",
+        revision="824d7fdc7358b2fc955867686f597d3d3f9a0cdc",
         github_files={
             path.relative_to(ROOT).as_posix(): hashlib.sha256(
                 path.read_bytes()
@@ -438,11 +464,14 @@ def notebook(key, data):
         "main": "author_curve",
         "joint": "cluster_shares",
         "edges": "edge_counts",
-        "propagation": "link_removal",
     }.items():
         if study_name in subjects:
             fields.append(extra)
     inputs = {k: data[k] for k in fields}
+    if "propagation" in subjects or "edges" in subjects:
+        inputs["link_removal"] = [
+            r for r in data["link_removal"] if r["study"] in subjects
+        ]
     if "wiki" in subjects:
         inputs.update(
             geometry=read(REPORT / "wiki_geometry_as_reported.csv"),
@@ -462,23 +491,17 @@ def notebook(key, data):
         else:
             options += "Use `formal` for full training. Scope accepts `all` or a lower-case dataset name. "
         settings += 'scope = "all"\n'
-        if kind in {"main", "kaggle", "wiki", "baselines"}:
+        if kind in {"main", "wiki", "baselines"}:
             settings += "seeds = list(range(10))\n"
-        if kind in {"main", "kaggle", "wiki"}:
+        if kind in {"main", "wiki"}:
             settings += 'study = "wiki"\n' if kind == "wiki" else 'study = "main"\n'
-        if kind == "kaggle":
-            options += "Set study to `main` or `wiki`. For an extracted input, set package to the project folder. Set scope to `wiki` for transfer."
-            settings = settings.replace('scope = "all"', 'scope = "dblp"')
         if kind == "baselines":
             options += 'Scope also accepts `pubmed+corafull`. Leave methods empty to run all families, or supply training names such as ["AE", "DEC"].'
             settings += "methods = []\n"
         if kind == "components":
-            options += (
-                "Choose `propagation`, `correlation`, `edges` or `all` for experiment."
-            )
-            settings += 'experiment = "all"\n'
+            settings += f'experiment = "{subjects[0]}"\n'
     review(book, Path(key).name, subjects, inputs, settings, options, kind == "report")
-    interpret(book, subjects)
+    interpret(book, subjects, report=kind == "report")
     if kind != "report":
         training_cells(book, kind)
     return book.document()

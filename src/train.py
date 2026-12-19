@@ -100,6 +100,13 @@ def revised_dblp(
 
     Supply PCA-50 features in fixed graph order. Disable node_fusion to run
     the shared-scalar control with the same encoder sizes and optimizer.
+
+    Args:
+        node_count: Number of nodes N, used for node-specific fusion weights.
+        node_fusion: Learn per-node fusion weights instead of shared scalars.
+
+    Returns:
+        Tuple (config, model_kwargs) for train_dfcn.
     """
     config = TrainConfig(
         pretrain_lr=1e-3,
@@ -140,6 +147,15 @@ def graph_tensors(
 
     Inputs use loader row order. CPU and CUDA keep the graph in sparse COO.
     MPS uses a dense graph because its sparse kernel support is limited.
+
+    Args:
+        features: Node features, dense or sparse, shape (N, d).
+        adjacency: Raw adjacency without self-loops, shape (N, N).
+        device: Torch device name.
+        normalization: "symmetric" or "row", both with self-loops.
+
+    Returns:
+        Tuple (x, adj) of a dense feature tensor and the normalized adjacency.
     """
     x = features.toarray() if sparse.issparse(features) else np.asarray(features)
     if x.ndim != 2 or not x.size or not np.isfinite(x).all():
@@ -155,7 +171,16 @@ def graph_tensors(
 def adjacency_tensor(
     adjacency: sparse.spmatrix, *, device: str = "cpu", normalization: str = "symmetric"
 ) -> Tensor:
-    """Normalize one raw adjacency and move it to the backbone device."""
+    """Normalize one raw adjacency and move it to the backbone device.
+
+    Args:
+        adjacency: Raw adjacency, shape (N, N).
+        device: Torch device name.
+        normalization: "symmetric" or "row", both with self-loops.
+
+    Returns:
+        Normalized adjacency tensor (sparse COO, or dense on MPS).
+    """
     a = normalize_adjacency(adjacency, mode=normalization)
     if torch.device(device).type == "mps":
         adj = torch.as_tensor(a.toarray(), device=device)
@@ -249,6 +274,17 @@ def pretrain(
     An optional observer receives the stage name, model, features and normalized
     graph after each stage. Each optional adjacency weight applies only to
     the named pretraining stage. Fine-tuning retains the original weight.
+
+    Args:
+        model: DFCN to pretrain in place.
+        x: Dense node features, shape (N, d).
+        adj: Normalized adjacency, shape (N, N).
+        config: Epoch counts, learning rates and loss settings.
+        seed: Seed for shuffling and K-means center initialization.
+        stage_observer: Optional callback(stage, model, x, adj) after each stage.
+
+    Returns:
+        Dict with per-epoch mean losses under "ae", "igae" and "joint".
     """
     n_clusters = model.centers.shape[0]
     if n_clusters > len(x):
@@ -314,7 +350,18 @@ def pretrain(
 def initialize_centers(
     model: DFCN, x: Tensor, adj: Tensor, config: TrainConfig, *, seed: int
 ) -> None:
-    """Fit centers to raw or row-normalized fused vectors independently of guidance."""
+    """Fit centers to raw or row-normalized fused vectors independently of guidance.
+
+    Args:
+        model: DFCN whose centers are overwritten in place.
+        x: Dense node features, shape (N, d).
+        adj: Normalized adjacency, shape (N, N).
+        config: Supplies n_init and whether to normalize embeddings first.
+        seed: K-means random state.
+
+    Returns:
+        None. model.centers holds the K-means centers, shape (C, k).
+    """
     z = _embedding(model, x, adj)
     if config.normalize_initialization:
         z = normalize(z)
@@ -344,6 +391,19 @@ def fine_tune(
     weighted KL before the update. It must preserve the computation graph.
     on_target receives the zero-based epoch and a read-only full target at
     each construction. A None interval freezes the initial target.
+
+    Args:
+        model: Pretrained DFCN, updated in place.
+        x: Dense node features, shape (N, d).
+        adj: Normalized adjacency, shape (N, N).
+        config: Fine-tuning epochs, learning rate and loss weights.
+        seed: Seed for minibatch order.
+        probe: Optional callback(epoch, reconstruction, weighted_kl).
+        on_target: Optional callback(epoch, target) at each target refresh.
+
+    Returns:
+        Dict of per-epoch means under "finetune" (weighted total),
+        "reconstruction", "kl" and, when enabled, "ae_consistency".
     """
     model.train()
     generator = torch.Generator().manual_seed(seed + 1)
@@ -424,6 +484,21 @@ def train_dfcn(
     pretrained_path receives a checkpoint after center initialization and
     before fine-tuning. The optional read-only stage_observer sees each completed
     stage as in pretrain. Return the model, embedding and stage histories.
+
+    Args:
+        features: Node features, dense or sparse, shape (N, d).
+        adjacency: Raw adjacency without self-loops, shape (N, N).
+        n_clusters: Number of clusters C.
+        seed: Seed for initialization, shuffling and K-means.
+        config: Training schedule; finetune_epochs=0 stops after pretraining.
+        device: Torch device name.
+        model_kwargs: Optional DFCN constructor overrides.
+        pretrained_path: Where to save the checkpoint after pretraining.
+        stage_observer: Optional callback after each pretraining stage.
+
+    Returns:
+        TrainingResult with the model, final fused embedding (N, k) and the
+        loss history of every stage.
     """
     x, adj = graph_tensors(
         features, adjacency, device=device, normalization=config.normalization
@@ -455,7 +530,15 @@ def train_dfcn(
 
 
 def load_pretrained(path: Path, *, device: str = "cpu") -> DFCN:
-    """Restore the fusion backbone and initialized centers before fine-tuning."""
+    """Restore the fusion backbone and initialized centers before fine-tuning.
+
+    Args:
+        path: Checkpoint written by train_dfcn.
+        device: Torch device for the restored model.
+
+    Returns:
+        DFCN in eval mode with pretrained weights and initialized centers.
+    """
     saved = torch.load(path, weights_only=True, map_location="cpu")
     with torch.random.fork_rng(devices=[]):
         model = DFCN(**saved["model_kwargs"])

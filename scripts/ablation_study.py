@@ -49,6 +49,8 @@ VARIANT_BY_MODEL = {
 STUDIES = {
     "propagation": ("DFCN", "Baseline-P", "Baseline-D", "DCRN-A"),
     "correlation": ("DFCN", "Baseline-S", "Baseline-F", "Baseline-D"),
+    "correlation_ten": ("DFCN", "Baseline-S", "Baseline-F", "Baseline-D"),
+    "wiki_shared": ("DFCN", "DCRN-A"),
     "edges": ("DCRN-A", "Random-10", EDGE, EDGE_RANDOM),
 }
 PRETRAIN_SEED = 1
@@ -650,11 +652,13 @@ def run_study(study, datasets, seeds, output, device, smoke=False):
     """Validate the checkpoint and every endpoint, including resumed runs."""
     from scripts.notebook_tables import write_rows
 
+    allowed = {"edges": {"dblp", "acm"}, "wiki_shared": {"wiki"}}.get(
+        study, {"dblp", "acm", "cite", "amap"}
+    )
     if (
         not datasets
         or len(set(datasets)) != len(datasets)
-        or not set(datasets)
-        <= set(("dblp", "acm") if study == "edges" else ("dblp", "acm", "cite", "amap"))
+        or not set(datasets) <= allowed
     ):
         raise ValueError("Choose distinct graphs in this study")
     if (

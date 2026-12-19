@@ -56,9 +56,7 @@ def locate_project(package=None, source=None):
         if (candidate / "configs/datasets.json").is_file() and (
             candidate / "scripts/formal.py"
         ).is_file():
-            if (candidate / "dcrn-kaggle.json").exists() or (
-                candidate / "checksums.json"
-            ).exists():
+            if (candidate / "checksums.json").exists():
                 return writable_project(candidate)
             return candidate
     if package is None and source is not None:
@@ -81,22 +79,16 @@ def locate_project(package=None, source=None):
 
 def writable_project(directory, extracted=False):
     """Verify packaged inputs and restore archives in writable storage on hosted kernels."""
-    kaggle = directory / "dcrn-kaggle.json"
-    if kaggle.exists():
-        manifest = json.loads(kaggle.read_text())["sha256"]
-    elif (directory / "checksums.json").exists():
-        manifest = json.loads((directory / "checksums.json").read_text())
-    else:
+    if not (directory / "checksums.json").exists():
         return directory
+    manifest = json.loads((directory / "checksums.json").read_text())
     target = (
         directory
-        if extracted and not kaggle.exists()
+        if extracted
         else Path(tempfile.mkdtemp(prefix="training-inputs-")).resolve()
     )
     for name, digest in manifest.items():
-        path = directory / (
-            name + ".bin" if kaggle.exists() and name.startswith("data/raw/") else name
-        )
+        path = directory / name
         if not path.resolve().is_relative_to(directory.resolve()) or not (
             target / name
         ).resolve().is_relative_to(target):
@@ -319,7 +311,7 @@ def export_baselines(folder, dataset, seeds, models, mode, complete, dataset_has
                 or meta["config"]["smoke"] != (mode == "smoke")
                 or meta["dataset_sha256"] != dataset_hash
                 or meta["source"]
-                != "453b67cb07906d34427520d202c19c63efc6eae093b6247dcf15cb402b1dd52f"
+                != "0fb2ea2c87cbd5b07e5fd0e469d34c7bc3477938915e33b0928cb396cdf3614a"
             ):
                 raise ValueError(f"Unexpected run at {path}")
             rows.append(

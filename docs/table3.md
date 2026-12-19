@@ -2,7 +2,7 @@
 
 The [full comparison](../results/table3/full/Table-3.csv) contains **840 measured results** across six graphs, 14 methods and ten seeds. Each group produces four means and population standard deviations. The [reference CSV](../configs/table3.csv) records all 336 published means and standard deviations from [DCRN, Table 3](../paper/DCRN.pdf). On PDF page 5, the authors describe rerunning ARGA, ARVGA, MVGRL and DFCN and taking other comparison values from [DFCN](https://arxiv.org/abs/2012.09600). These experiments extend coverage with independent implementations. Choices the publications leave unresolved are fixed below.
 
-Choose **Run all** in [the full comparison notebook](../notebooks/04_full_baseline_comparison.ipynb)
+Choose **Run all** in [the full comparison notebook](../notebooks/06_full_baseline_comparison.ipynb)
 to regenerate both the full table and the separate 220-readout PUBMED and
 CORAFULL summary offline. For new training set `mode = "formal"` and choose
 `scope = "all"`, `scope = "pubmed+corafull"` or a single graph name.
@@ -36,7 +36,7 @@ These are graph-clustering adaptations. The sampled reconstruction loss, target 
 
 ## Reproduction
 
-From the repository root, use the project Python environment. The optional command-line package builder expects the six verified data archives locally. The [Colab notebook](../notebooks/04_full_baseline_comparison.ipynb) retrieves the shared code from GitHub and includes the additional baseline implementations. No manual project upload is needed. Keep the job output directory separate for each runtime.
+From the repository root, use the project Python environment. The optional command-line package builder expects the six verified data archives locally. The [Colab notebook](../notebooks/06_full_baseline_comparison.ipynb) retrieves the shared code from GitHub and includes the additional baseline implementations. No manual project upload is needed. Keep the job output directory separate for each runtime.
 
 ```sh
 python -m scripts.package_table3

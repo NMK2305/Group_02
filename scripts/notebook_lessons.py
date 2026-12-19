@@ -220,7 +220,62 @@ def review(book, name, subjects, inputs, settings, options, report):
         )
 
 
-def interpret(book, subjects):
+FINDINGS = {
+    "main": (
+        "DCRN-A falls short of the paper by 40.64 ACC points on AMAP (39.30 versus 79.94). "
+        "Its mean absolute relative ACC error across graphs is 20.81%. The DBLP author-code run shows why "
+        "epoch selection matters. Its peak uses ground truth, so we compare final scores. Hardware, library "
+        "versions, initialization and preprocessing also differ. The single CPU seed cannot separate their effects."
+    ),
+    "branches": (
+        "PCA alone gained 10.60 ACC points on the pilot and lost 4.01 on the seven new seeds. "
+        "PCA with row normalization reached 46.39% across ten seeds. Reusing the released checkpoint "
+        "raised that to 53.69%, still 26.25 points below the paper. This is an initialization control. "
+        "The same external weights are reused across seeds. The starting and final representations also differ, "
+        "so the drop after pretraining cannot be attributed to optimization alone."
+    ),
+    "propagation": (
+        "On DBLP, adding propagation to Baseline-D lowers final ACC from 76.45% to 65.41%. The authors’ "
+        "implementation finishes at 74.82%. Our label-selected peak of 77.58% conceals the decline. "
+        "Computing propagation separately for each view recovers 10.44 points on DBLP and 20.12 on AMAP "
+        "in three paired seeds. The choice of representation in the propagation loss is a plausible source "
+        "of the gap. The small sample limits how far this finding generalizes."
+    ),
+    "correlation_ten": (
+        "Sample correlation reduction increases mean ACC over DFCN on all four graphs. Adding feature "
+        "reduction to the sample loss changes CITE by only −0.03 points. On ACM the combined loss trails "
+        "the feature loss alone by 0.40 points. Node ordering can affect the feature readout because it "
+        "groups nodes by index. Testing permutations would help isolate this effect. The eight-seed table "
+        "is a subset of the ten-seed experiment."
+    ),
+    "edges": (
+        "At the same deletion budget, cosine selection beats random deletion by 1.48 ACC points on DBLP "
+        "and trails it by 0.24 on ACM. One possible explanation is that a single noisy neighbor has a larger "
+        "influence on a low-degree node. These two graphs differ in other ways as well. A density-controlled "
+        "experiment would be needed to attribute the reversal to degree."
+    ),
+    "full": (
+        "MVGRL leads 11 of the 24 graph–metric comparisons, DFCN leads eight, DAEGC four and DCRN-A one. "
+        "The outcome depends on the graph and the metric. The original neural runs use PCA on DBLP while "
+        "the additional methods receive the loader attributes. Preprocessing and schedule differences "
+        "limit conclusions about the architectures alone."
+    ),
+    "wiki": (
+        "Raw-attribute K-means reaches 31.28% ACC. DFCN reaches 44.01% and DCRN-A reaches 40.98%. "
+        "DCRN-A wins four of ten pairs. The paired t test gives p ≈ 0.140. This sample leaves the size "
+        "of the effect uncertain. The 17 classes have unequal sizes, so inspect macro F1 alongside ACC. "
+        "The learning rate and diffusion setting came from DBLP. Transfer with other settings remains open."
+    ),
+    "wiki_shared": (
+        "DFCN averages 44.87% ACC and DCRN-A 44.03%, with four DCRN-A wins out of ten. Both Wiki protocols "
+        "favor DFCN on average. Their gaps differ, and changing PCA, pretraining and evaluation together "
+        "prevents assigning that difference to a single factor. With 17 classes, class imbalance can affect "
+        "the readout. A useful follow-up would vary the diffusion setting while fixing the checkpoint."
+    ),
+}
+
+
+def interpret(book, subjects, report=False):
     if "main" in subjects:
         book.lesson(
             "core",
@@ -242,22 +297,28 @@ def interpret(book, subjects):
             functions(analysis.compare_amap)
             + '\n\ncheck_files += export_checks(compare_amap(studies, inputs["cluster_shares"]), output / "analysis")',
         )
-    if "propagation" in subjects:
-        book.lesson(
-            "components",
-            "Check the ablations and edge counts",
-            "Baseline-S reduces sample correlations, Baseline-F reduces feature correlations and Baseline-D combines both. "
-            "Baseline-P adds propagation alone. DCRN-A combines both reductions with propagation. The view variant applies "
-            "propagation to each view. The correlation study uses eight matched seeds, the view comparison uses three and "
-            "the propagation and edge studies use ten. Compare within each study. For the edge study, Edge-10 and Random-E10 remove the same number of existing edges. A node-based deletion quota and a fixed fraction "
-            "of edges can remove very different numbers of adjacency entries.",
+    if set(subjects) & {"propagation", "correlation", "edges", "wiki_shared"}:
+        notes = {
+            "propagation": "Baseline-P adds propagation to DFCN. Baseline-D applies both correlation terms. DCRN-A combines them. Compare propagation of the fused embedding with propagation on each view using three matched seeds. The latter changes the graph used by the loss.",
+            "correlation": "Baseline-S reduces correlations across samples, Baseline-F across features, and Baseline-D combines both. Figure 5 does not give exact means for the single losses. Compare paired differences on each graph instead of inventing precise reference scores.",
+            "edges": "DCRN-A and Random-10 use a per-node quota. Edge-10 and Random-E10 remove equal counts of existing edges. Each undirected link accounts for two adjacency entries. Only the matched comparison isolates the selection criterion.",
+            "wiki_shared": "All seeds start from the same joint model. Paired wins describe variation during fine-tuning and clustering, excluding variation from repeated pretraining. No paper score exists for this graph.",
+        }
+        code = (
             functions(analysis.compare_components)
             + """
-
-component_checks = compare_components(studies)
-removals = [dict(row, removed_pct=100 * row["removed"] / row["adjacency_entries"])
-            for row in inputs["link_removal"]]
-check_files += export_checks([("component_effects", component_checks), ("removed_entries", removals)], output / "analysis")""",
+checks = [("component_effects", compare_components(studies))]
+if "link_removal" in inputs:
+    removals = [dict(row, removed_pct=100 * row["removed"] / row["adjacency_entries"])
+                for row in inputs["link_removal"]]
+    checks.append(("removed_entries", removals))
+check_files += export_checks(checks, output / "analysis")"""
+        )
+        book.lesson(
+            "components",
+            "Compare matched seeds",
+            " ".join(text for name, text in notes.items() if name in subjects),
+            code,
         )
     if "full" in subjects:
         book.lesson(
@@ -293,6 +354,11 @@ check_files += export_checks([("wiki_paired_tests", wiki_tests(studies["wiki"]))
             functions(wiki_reference)
             + '\n\nwiki_reference(inputs, output / "reference")',
         )
+    if not report:
+        book.markdown(
+            "findings",
+            "## Interpreting the archived results\n\n" + FINDINGS[subjects[0]],
+        )
     book.lesson(
         "export",
         "Save the verified CSV archive",
@@ -314,7 +380,7 @@ def training_cells(book, kind):
         "runtime",
         "Prepare optional training",
         "Review skips this setup. Training in a fresh runtime downloads a pinned [repository revision]"
-        "(https://github.com/eiwik1402/clustering/tree/438a84fda3ecd35f64cd8ab39211aee3c638d4d2). "
+        "(https://github.com/eiwik1402/clustering/tree/824d7fdc7358b2fc955867686f597d3d3f9a0cdc). "
         "Each required file is verified against its expected digest. The notebook supplies additional modules "
         "absent from that revision. To inspect one, print its source from `inputs['training']['extensions']`. "
         "An explicit local project folder or archive also works offline with the required data. Use a writable, persistent "
@@ -330,7 +396,7 @@ def training_cells(book, kind):
             t.read_records,
         ),
     )
-    if kind in ("main", "wiki", "kaggle"):
+    if kind in ("main", "wiki"):
         book.lesson(
             "paired",
             "Train from a shared initialization",
@@ -376,11 +442,8 @@ def training_cells(book, kind):
             functions(t.train_ablations),
         )
         code = functions(t.fit_components)
-        prep = """choices = ["propagation", "correlation", "edges"]
-selected = choices if experiment == "all" else [experiment]
-if not set(selected) <= set(choices):
-    raise ValueError(f"Choose an experiment from {choices}")
-available = list(dict.fromkeys(d for name in selected for d in studies[name]["datasets"]))"""
+        prep = """selected = [experiment]
+available = studies[experiment]["datasets"]"""
         action = 'fit_components(root, destination, device, studies, selected, graphs[0] if len(graphs)==1 else "all", mode)'
     else:
         book.lesson(
@@ -420,7 +483,7 @@ available = list(dict.fromkeys(d for name in selected for d in studies[name]["da
     if mode == "smoke":
         graphs = graphs[:1]
 """
-    if kind in ("main", "wiki", "kaggle", "baselines"):
+    if kind in ("main", "wiki", "baselines"):
         plan += """    chosen_seeds = [0] if mode == "smoke" else list(seeds)
     if not chosen_seeds or len(set(chosen_seeds)) != len(chosen_seeds) or not set(chosen_seeds) <= set(range(10)):
         raise ValueError("Select distinct seeds from 0 to 9")
@@ -437,7 +500,7 @@ available = list(dict.fromkeys(d for name in selected for d in studies[name]["da
         "Check the mode and graph selection before requesting any data. Smoke uses the first selected graph and seed zero. "
         "Recalculate means from the new records, storing them separately from the archived review. "
         + {
-            "components": "The view comparison reuses the matching propagation controls. The peak table uses only the new model histories.",
+            "components": "Each study keeps its own pretraining cache. Only the propagation study also trains a view-specific variant and exports a peak table.",
             "baselines": "Only complete ten-seed runs add the three archived core methods to the new results.",
             "amap": "Re-evaluate the two branches, fusion and norm matching from the new control checkpoint as a separate diagnostic.",
         }.get(

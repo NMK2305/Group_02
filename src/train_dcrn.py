@@ -106,6 +106,26 @@ def train_dcrn(
     Centers come from clean joint pretraining. Return the updated backbone,
     clean final embedding and unweighted loss components plus weighted total.
     The optional on_terms observer sees the live graph before each update.
+
+    Each epoch builds two noisy views (equations 1–3), applies the reduction
+    terms enabled by config.variant and minimizes equation 12:
+    L_REC + lambda L_KL + L_N + L_F + gamma L_R.
+
+    Args:
+        backbone: Pretrained DFCN with initialized centers, updated in place.
+        features: Node features, dense or sparse, shape (N, d).
+        adjacency: Raw binary adjacency without self-loops, shape (N, N).
+        seed: Seed for feature noise, random edge masking and the readout order.
+        config: Variant, schedule and loss weights.
+        on_epoch: Optional callback(epoch, values) after each update.
+        on_terms: Optional callback(epoch, terms) before each update.
+
+    Returns:
+        TrainingResult with the backbone, the clean final embedding (mean of
+        both views for two-view variants), shape (N, k), and the loss history.
+
+    Raises:
+        ValueError: If the readout has more groups than nodes.
     """
     device = backbone.centers.device
     x, original = graph_tensors(features, adjacency, device=device)

@@ -7,7 +7,6 @@ The other notebooks review the archived results first, then optionally train. A 
 
 - **Jupyter** — Install the project dependencies and start the kernel inside the extracted project. The training code locates the dataset registry by searching parent directories.
 - **Colab** — Import an individual notebook and choose a GPU for full training. Leave `package = None` to load verified code from [GitHub](https://github.com/eiwik1402/clustering) and download the selected datasets. Study-specific training modules are included in the notebook. No project upload is needed. Set `training_directory` to persistent storage before starting a long run.
-- **Kaggle** — Enable Internet access for the same setup as Colab, or attach the project as a dataset and set `package` to its root folder. For an offline main or Wiki run, `python -m scripts.package_kaggle` creates a smaller verified input whose nested archives are restored to writable storage.
 
 To test the main and Wiki pipelines in a terminal, use the following commands from the project root.
 
@@ -26,10 +25,9 @@ The command line supports optional W&B logging. Online logging requires explicit
 
 ## Controlled experiments
 
-The ablation notebook uses PCA-50 on DBLP and PCA-100 on CITE, ACM and AMAP.
-It fits the attribute encoder for 100 epochs, graph encoder for 50 and joint model for 100, sharing one checkpoint per study and graph.
-It evaluates the training representation every ten epochs, before that step’s parameter update. For two-view variants the representation includes feature noise. Use seeds 0–9 for propagation and edges,
-0–7 for the correlation comparison and 0–2 for the two view-specific checks. The fixed edge budget uses DBLP and ACM only.
+The ablation notebooks and shared-checkpoint Wiki study use PCA-50 on DBLP and PCA-100 elsewhere.
+Each study fits the attribute encoder for 100 epochs, graph encoder for 50 and joint model for 100, sharing one checkpoint per study and graph.
+Each study evaluates the training representation every ten epochs, before that step’s parameter update. For two-view variants the representation includes feature noise. Use seeds 0–9 for the full studies and 0–2 for the two view-specific checks. Notebook 04 also shows the original correlation subset with seeds 0–7. The fixed edge budget uses DBLP and ACM only.
 Each removed undirected edge corresponds to two adjacency entries.
 
 The [published implementation observations](../results/report/published_implementation_accuracy.csv) record final and best ACC from
@@ -38,14 +36,14 @@ The [published implementation observations](../results/report/published_implemen
 and pass its directory to `python -m scripts.table3_author DCRN --datasets dblp --seed 3`.
 The program uses the published weights and writes a separate epoch history. A peak selected using labels serves only as a diagnostic.
 
-The archived Wiki endpoints use the main protocol. New runs retain clean evaluations every ten epochs,
+Notebook 07 uses the main protocol for Wiki. New runs retain clean evaluations every ten epochs,
 then evaluate separation on the final embeddings. The notebook exports a fresh SVG curve, CSV histories and geometry summaries.
 Earlier exploratory CPU controls in `results/formal` do not enter the report.
 
 ## Main comparison protocol
 
 The source fingerprint is `0748aa88c69f3c90013a911b2b9f3f9afdaf20e5273ea572bd0132f50a23adf3`.
-It covers every Python file under `src/` in path order. [The formal runner](../scripts/formal.py) checks it before training. Frozen means the architecture, objectives and evaluation rules are fixed across experiments. Weights are fitted separately for each graph and seed. Each comparison reloads identical initial weights and centers within a seed.
+The runner recognizes this historical identifier by checking the sources in `src/` with docstrings and blank lines removed. [The formal runner](../scripts/formal.py) checks it before training. Frozen means the architecture, objectives and evaluation rules are fixed across experiments. Weights are fitted separately for each graph and seed. Each comparison reloads identical initial weights and centers within a seed.
 
 | Origin | Decision |
 | --- | --- |

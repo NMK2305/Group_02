@@ -36,7 +36,15 @@ def _match(y_true: ArrayLike, y_pred: ArrayLike):
 
 
 def hungarian_matching(y_true: ArrayLike, y_pred: ArrayLike) -> dict[int, int]:
-    """Map predicted IDs to true IDs to maximize matches, omitting surplus clusters."""
+    """Map predicted IDs to true IDs to maximize matches, omitting surplus clusters.
+
+    Args:
+        y_true: Integer class labels, shape (N,).
+        y_pred: Integer cluster IDs, shape (N,).
+
+    Returns:
+        Dict from predicted cluster ID to its assigned class ID.
+    """
     return _match(y_true, y_pred)[3]
 
 
@@ -47,6 +55,17 @@ def evaluate_clustering(y_true: ArrayLike, y_pred: ArrayLike) -> dict[str, float
     ACC and F1 share a single Hungarian assignment. Surplus clusters count as
     errors and all true classes enter the macro average. NMI and ARI use the
     original partitions, including any unmatched clusters.
+
+    Args:
+        y_true: Integer class labels, shape (N,).
+        y_pred: Integer cluster IDs, shape (N,).
+
+    Returns:
+        Dict with fractions in [0, 1] (ARI in [-1, 1]) under the keys
+        "acc", "nmi", "ari" and "macro_f1".
+
+    Raises:
+        ValueError: If the inputs are not equal-length 1D integer arrays.
     """
     true, pred, aligned, _ = _match(y_true, y_pred)
     correct = true == aligned
