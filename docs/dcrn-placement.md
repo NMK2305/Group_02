@@ -100,7 +100,7 @@ and weights along this comparison path. Switching from fused to layer-wise
 propagation with branch correlations fixed (D to E) gained 4.31 points.
 
 The [endpoint table](../results/summaries/dcrn_dblp_placement.csv) contains
-scores as fractions and offline W&B run IDs. The
+scores as fractions. The
 [72 gradient probes](../results/summaries/dcrn_dblp_placement_gradients.csv)
 help interpret the change. At update 1 the weighted propagation gradient
 norm was 3.219 in A and 0.076 in C. Across the 12 probes the median ratio
@@ -117,10 +117,9 @@ the layer divergence in both runs so the first forward pass can be compared
 directly. It contributes zero to F. The seed-3 replay reproduced all active
 losses and all scores from the E and F pilot runs exactly.
 
-For separate replications, open [the notebook](../notebooks/00_dcrn_gamma.py) and select **validation**
-for ten DBLP seeds or **transfer** for ten ACM seeds. Select **layers**
-with **fused** correlations for C versus B, or with **branches** for E
-versus F. Leave the extra weight at **controls only**. The zero-weight
+For C versus B, use `--propagation-mode layers --correlation-mode fused`.
+For E versus F, use `--propagation-mode layers --correlation-mode branches`.
+Compare `--gamma 0 1000` on matched seeds. The zero-weight
 runs then log the layer divergence with a zero multiplier. Check the DBLP
 summary excluding seed 3 before inspecting the full ten-seed mean.
 

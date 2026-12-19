@@ -159,8 +159,7 @@ These experiments are exploratory and do not count as the final DCRN runs.
 
 ### Repeat the pilot
 
-From the repository root, use the [marimo notebook](../notebooks/00_dfcn_gpu_diagnostics.py)
-or the command line. The [plan](../configs/dfcn_diagnostics.json) specifies
+Run the commands from the project root. The [plan](../configs/dfcn_diagnostics.json) specifies
 learning rates, variants and observation epochs. Rates for additional graphs
 are provisional. Run the small check before committing GPU time.
 
@@ -183,9 +182,8 @@ uv run --locked python -m scripts.diagnose_dfcn --seeds 1 2 --variants A F --wan
 - For the first batch following each snapshot except the last, we measure
   gradient norms of reconstruction and weighted KL separately on the two
   encoders and fusion parameters. Centers and decoders are excluded.
-- For a CUDA host, open the notebook, check the detected GPU, then choose
-  **smoke**, DBLP, A and F, seed 0. After checking the results, change the
-  graph and select **pilot** for the full schedule. For PUBMED or CORAFULL,
+- On a GPU runtime, add `--device cuda` to the DBLP smoke command.
+  For PUBMED or CORAFULL,
   check one minibatch variant first. Full-graph targets and embedding
   snapshots still require all nodes. G and I also backpropagate through the
   entire graph. The CLI accepts `--device cuda --dataset pubmed`.
@@ -194,13 +192,11 @@ uv run --locked python -m scripts.diagnose_dfcn --seeds 1 2 --variants A F --wan
   configuration, data and checkpoint digests, environment, metrics and
   losses under `results/dfcn_diagnostics/{smoke,pilot}/<graph>/seed-<n>/`.
   Repeating a variant replaces its local JSON. Use `--output` for a new
-  directory or download the JSON and CSV in the notebook.
+  directory.
 - Data downloads are automatic unless the CLI receives `--offline`. W&B
   logging defaults to disabled. Offline logging writes to local `wandb/`.
   Online logging uses the authenticated account and the project
   `dcrn-reproduction` by default. Each completed variant has one run.
-  The notebook can also be checked headlessly with
-  `uv run --locked marimo export html notebooks/00_dfcn_gpu_diagnostics.py -o /tmp/dfcn.html -f -- --smoke true`.
 
 ### DBLP results
 
@@ -248,7 +244,7 @@ number of optimizer updates fixed.
 
 ## Graph encoder pretraining
 
-The [stage notebook](../notebooks/00_igae_pretraining.py) asks when the graph
+The stage comparison asks when the graph
 encoder starts favoring a single shared center. The [pilot CSV](../results/summaries/igae_stages.csv)
 uses fractional scores. The JSON runs in the local
 `results/dfcn_diagnostics/stages/` directory also retain losses, per-center
@@ -278,7 +274,7 @@ only after fitting. Compare three measurements at each stage.
 
 ### Reproduce the stage comparisons
 
-Use the notebook controls or run the following from the repository root in
+Run the following from the repository root in
 the locked environment. Use a single CPU thread for the paired runs. Earlier
 DBLP diagnostics used four PyTorch threads, so compare variants within this
 pilot. The two adjacency controls keep message passing and weighted feature
@@ -364,7 +360,7 @@ from changing the geometry of all Student-t assignments as in variant C.
 
 ## Initialization and Student-t assignments
 
-The [center study notebook](../notebooks/00_center_initialization.py) crosses
+The center initialization study crosses
 two decisions that the first pilot changed together. The primary outcome
 is K-means accuracy on raw fused vectors after epoch 200. We also score
 L2-normalized output rows from the same weights. All trials use the original
@@ -397,7 +393,7 @@ Add `--smoke` for one epoch per stage. Each JSON in
 `results/dfcn_diagnostics/centers/{smoke,pilot}/dblp/seed-<n>/` includes
 losses for every epoch and six snapshots for the full run. To keep earlier
 local files, use a separate `--output` directory on repeat runs. The W&B
-group is `dfcn-centers`. Offline run IDs in the CSV identify the local logs.
+group is `dfcn-centers`.
 The raw and normalized metrics are stored as fractions.
 
 At each snapshot we recompute the full-graph target from the current
@@ -443,7 +439,7 @@ early errors.
 
 ## Target refresh frequency
 
-The [target refresh notebook](../notebooks/00_target_refresh.py) tests
+The target refresh study tests
 whether rebuilding the sharpened distribution too often reinforces early
 errors. Each run starts from the same raw-feature checkpoint as variant J
 for its seed. We fit K-means centers on normalized fused vectors, then use
@@ -475,7 +471,7 @@ losses and actual construction epochs in
 `results/dfcn_diagnostics/refresh/pilot/dblp/seed-<n>/`. Set `--output`
 to a new path to preserve the previous local JSON files. The
 [observation log](../results/summaries/dfcn_refresh.csv) stores fractions
-and offline W&B IDs for group `dfcn-refresh`. The
+for each target schedule. The
 [summary](../results/summaries/dfcn_refresh_summary.csv) reports percentages
 with population standard deviations across seeds.
 
@@ -501,7 +497,7 @@ All 15 CPU runs used one PyTorch thread. Within each seed, we verified
 matching checkpoint hashes and identical settings except for the target
 interval. J1 reproduced the preceding J run's entire 200-epoch loss history
 for every seed. All five schedules used identical first-epoch losses per seed.
-The log contains 90 observations and 15 verified offline W&B run IDs.
+The log contains 90 observations.
 
 | Trial | Raw ACC, seed 0 | Seed 1 | Seed 2 | Mean raw ACC ± SD | Mean L2 ACC ± SD | Raw NMI | Raw ARI | Raw macro F1 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -596,8 +592,7 @@ A useful next check is to freeze both fixed schedules and compare them on ACM.
 
 ### Reproduce and audit
 
-Run the [marimo notebook](../notebooks/00_early_stopping.py) in pilot mode
-on CPU or use the following command from the repository root.
+Run the following command from the repository root.
 
 ```bash
 OMP_NUM_THREADS=1 uv run --locked python -m scripts.diagnose_stopping \
@@ -607,7 +602,7 @@ OMP_NUM_THREADS=1 uv run --locked python -m scripts.diagnose_stopping \
 Results go to `results/dfcn_diagnostics/stopping/pilot/dblp/` by default.
 Use `--output` to choose a separate root. The [summary](../results/summaries/dfcn_stopping_summary.csv)
 separates all, prior and new seeds. The [50 selections](../results/summaries/dfcn_stopping.csv)
-store unrounded metric fractions, checkpoint hashes and offline W&B IDs.
+store unrounded metric fractions and checkpoint hashes.
 The [400 checks](../results/summaries/dfcn_stopping_checks.csv) contain
 all inputs needed to replay the decisions per seed. We verified the exported
 decisions and matched the scores to ten local W&B runs in group
@@ -636,9 +631,7 @@ update, so its creation does not count toward the short schedule.
 
 ### Reproduce the comparison
 
-Open the [ACM notebook](../notebooks/00_acm_transfer.py) in **saved** mode
-for the committed results. **Smoke** checks the first epoch on one seed.
-**Pilot** runs all ten pairs. To reproduce the CPU run from the repository
+To reproduce the CPU run from the repository
 root and write a separate set of observations and summary files, run
 
 ```bash
@@ -684,7 +677,7 @@ With L2 evaluation only five ACM seeds improved and the mean gain shrank
 to 0.56 points. The shorter schedule also had the largest raw ACC standard
 deviation of the three endpoints. We kept the backbone defaults unchanged.
 
-**Exploratory observation.** Figure 1 in the notebook shows J1 averaging
+**Exploratory observation.** The [ACM observations](../results/summaries/dfcn_acm.csv) show J1 averaging
 76.88 ± 3.53% raw ACC at epoch 25. All ten seeds had lower ACC at epoch
 200, even as the mean confidence of the recomputed target rose from
 44.64% to 56.93%. Increasing confidence alone would be a poor signal

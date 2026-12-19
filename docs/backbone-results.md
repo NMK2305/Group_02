@@ -131,11 +131,10 @@ Additional local evidence outside the six tables above includes the following.
 
 - The [initial DBLP checks](backbone.md#preliminary-checks) gave 31.08–34.36%
   raw ACC at seed 0 across full or batched training and two loss scalings.
-- An earlier eight-record pretraining pass under `stages/pilot` gave
+- An earlier eight-record pretraining pass gave
   30.99% raw and 73.53% L2 mean DBLP joint ACC for three baseline seeds.
   Five single-seed perturbations overlap the later paired stage study.
-- The local `audit-9f5e231` directory contains four training replays and
-  three diagnostic files. Only about 204 of 3,528 edges survived an average
+- Four training replays tested partition effects. Only about 204 of 3,528 edges survived an average
   first partition on seeds 0–2. Global and minibatch target winners differed
   on 52.91% of nodes. Building targets from those same batches changed raw
   ACC from 32.69% to 34.45% and L2 ACC from 37.19% to 33.41%. Separately,

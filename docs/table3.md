@@ -1,10 +1,22 @@
 # Full Table 3 reproduction
 
-The target is **840 measured results** across six graphs, 14 methods and ten seeds. Each group produces four means and population standard deviations. The [reference CSV](../configs/table3.csv) records all 336 published means and standard deviations from [DCRN, Table 3](../paper/DCRN.pdf). On PDF page 5, the authors describe rerunning ARGA, ARVGA, MVGRL and DFCN and taking other comparison values from [DFCN](https://arxiv.org/abs/2012.09600). These experiments extend coverage with independent implementations. Choices the publications leave unresolved are fixed below.
+The [full comparison](../results/table3/full/Table-3.csv) contains **840 measured results** across six graphs, 14 methods and ten seeds. Each group produces four means and population standard deviations. The [reference CSV](../configs/table3.csv) records all 336 published means and standard deviations from [DCRN, Table 3](../paper/DCRN.pdf). On PDF page 5, the authors describe rerunning ARGA, ARVGA, MVGRL and DFCN and taking other comparison values from [DFCN](https://arxiv.org/abs/2012.09600). These experiments extend coverage with independent implementations. Choices the publications leave unresolved are fixed below.
+
+Choose **Run all** in [the full comparison notebook](../notebooks/04_full_baseline_comparison.ipynb)
+to regenerate both the full table and the separate 220-readout PUBMED and
+CORAFULL summary offline. For new training set `mode = "formal"` and choose
+`scope = "all"`, `scope = "pubmed+corafull"` or a single graph name.
+The training workflow verifies the 110 readouts per completed graph and
+writes a separate ZIP archive. Resume from the same output directory with
+the same GPU type and library versions.
+
+With all ten seeds and the default method list, the full comparison notebook joins new readouts
+with the three archived core methods for the selected graphs. The separate
+`additional.csv` contains only the new readouts.
 
 ## Inputs and evaluation
 
-- The [original comparison](../results/table3/original/Table-3.csv) combines 120 ten-seed Colab readouts and 60 CPU raw K-Means readouts. The [manifest](../results/table3/original/manifest.json) pins these tables and the raw files, including the 60 joint checkpoints. Large originals live in the local `runs/table3/original` backup. No Kaggle or ablation endpoints enter the table.
+- The [original comparison](../results/table3/original/Table-3.csv) combines 120 ten-seed Colab readouts and 60 CPU raw K-Means readouts. The [manifest](../results/table3/original/manifest.json) pins these tables and the raw files, including the 60 joint checkpoints. The submission includes their hashes and measurements. No Kaggle or ablation endpoints enter the table.
 - The eleven new readouts use the existing loader's float32 attributes, binary undirected edges, original node order and fixed class counts. The attribute models take no graph messages. Graph models use symmetric normalization with self-loops except for the attention operator. The original formal DCRN-A and DFCN models used PCA-50 for DBLP. This input difference affects cross-method interpretation.
 - Use seeds 0–9. The trainer never receives label values. The final evaluation uses Hungarian matching for ACC and macro F1, arithmetic NMI and adjusted Rand index. Whenever K-Means is used, it has 20 starts. Keep all runs. The gap is measured minus published in percentage points. The absolute relative error is 100 times the absolute gap divided by the absolute published mean.
 - Different model families intentionally use different training schedules. All optimizers are Adam. The fixed endpoints avoid choosing configurations by ground-truth performance. The one exception for variable run length is MVGRL's unsupervised loss patience.
@@ -24,7 +36,7 @@ These are graph-clustering adaptations. The sampled reconstruction loss, target 
 
 ## Reproduction
 
-From the repository root, use the project Python environment. The package builder expects the six verified data archives locally. The [Colab notebook](../notebooks/10_full_baselines.ipynb) can run the same implementation from Drive. Keep the job output directory separate for each runtime.
+From the repository root, use the project Python environment. The optional command-line package builder expects the six verified data archives locally. The [Colab notebook](../notebooks/04_full_baseline_comparison.ipynb) retrieves the shared code from GitHub and includes the additional baseline implementations. No manual project upload is needed. Keep the job output directory separate for each runtime.
 
 ```sh
 python -m scripts.package_table3
@@ -36,26 +48,15 @@ python -m scripts.table3_report
 
 The runner restores interrupted jobs every ten epochs by default. It checks code, runtime, dataset and schedule before resuming. Files ending in `.pt` are for trusted local state. The runner retains the AE weights for reuse and removes transient optimizer checkpoints once the endpoint is safe. Each final JSON has a loss trace and a SHA-256 hash of the embedding and assignment archive. SDCN-Q and SDCN have the same training time. Do not sum both for a compute estimate.
 
-A Colab archive should contain paths of the form `dblp/0/AE.json` and `dblp/0/AE.npz`. Import a finished graph with `python -m scripts.table3_collect dblp dblp.zip`. The importer checks every assignment against the local labels and refuses overlapping results with different hashes. The CLI project runner uses `runs/table3/full/formal` by default. The tracker verifies the team project and uploads loss histories and scores only when explicitly requested.
+Each archive contains the per-seed JSON records and arrays for one graph.
+The collection command checks the arrays and recomputes all scores. To combine
+fresh readouts with the archived three-method comparison, use the same output
+directory for collection and reporting.
 
 ```sh
-python -m scripts.table3_track --upload
-python -m scripts.table3_report --freeze
-python -m scripts.table3_gaps --snapshot runs/table3/reports/frozen
+python -m scripts.table3_collect dblp dblp.zip
+python -m scripts.table3_report
 ```
 
-The [tracking project](https://wandb.ai/nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm/dcrn-reproduction) uses group `table3-full-v1` for the additional comparisons and K-Means. The earlier neural runs retain their original IDs. The final freeze requires 840 distinct validated results. It copies code, references, original result tables and new embeddings with a digest manifest. Existing freezes cannot be overwritten.
-
-## Independent gap checks
-
-Use the original backup manifest to verify the joint checkpoints before reading them. The separate diagnostic commands preserve the frozen endpoints.
-
-```sh
-python -m scripts.table3_trace
-python -m scripts.table3_balance
-python -m scripts.table3_gaps
-```
-
-The [stage comparisons](../results/table3/analysis/stages_vs_joint.csv) use each seed's joint fused embedding as the reference. The [AMAP scale test](../results/table3/analysis/scale_changes.csv) matches the graph encoder's average vector length to the attribute encoder's before the learned mixture. A scalar rescaling preserves directions. Weights, adjacency, node order and K-Means seeds stay fixed. Pilot seeds 0–2 and follow-up seeds 3–9 are exploratory because their original scores were known.
-
-The isolated author comparison runs an [unmodified checkout](https://github.com/yueliu1999/DCRN/tree/189f6f389a3e4f13d4b855b0d1035560238ecbf8) with its shipped weights. That checkout supports DBLP, ACM, CITE and AMAP. Use an environment with the two additional upstream dependencies `munkres` and `tqdm`, then run `python -m scripts.table3_author /path/to/DCRN`. Each CSV contains the initialization and 400 reported epochs. The author-selected score uses the best observed ACC. Retain the final iteration as a separate comparison. Neither enters the reproduction table. The modern CPU environment differs from the historical software stack.
+The original joint checkpoints are excluded from the submission. The AMAP notebook can also compute the branch diagnostics from new
+joint checkpoints. See the [AMAP study](amap-gap.md) for the pairing rules.

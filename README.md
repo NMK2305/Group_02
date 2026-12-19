@@ -1,42 +1,61 @@
-# DCRN reproduction
+# Reproducing deep graph clustering with DCRN
 
-This project investigates whether reducing correlations between nodes and
-between feature dimensions improves clustering on attributed graphs.
+Upload [Reproduce the report](notebooks/00_reproduce_report.ipynb) to [Google Colab](https://colab.research.google.com/) and choose **Runtime → Run all**.
+The default review uses saved observations and requires no tracking account, graph download or GPU.
+Share the updated notebook links with your instructor. The report notebook works independently.
+Each study notebook can also train in a new Colab runtime without uploading project files.
+Use Python 3.11 or later with SciPy for the two Wiki tests. A local Jupyter environment can be prepared with
+`python -m pip install jupyterlab scipy` followed by `python -m jupyterlab`.
 
-**Full Table 3 study.** This branch (`feat/full-baselines`) extends the
-[original 180 results](results/table3/original/Table-3.csv) to all 14 methods.
-Use the [full comparison guide](docs/table3.md) and the
-[additional-baseline Colab notebook](notebooks/10_full_baselines.ipynb).
-The [checkpoint diagnostics](results/table3/analysis/stages_vs_joint.csv)
-and [AMAP scale test](results/table3/analysis/scale_changes.csv) are separate
-from the primary scores.
+The notebook writes **46 recalculated CSV files** to `recomputed_tables.zip` in the output folder printed by the export cell.
+Open `main.csv` and `wiki.csv` for the two endpoint tables, then `report/` for nine other report tables.
+The files ending in `-metrics.csv` preserve unrounded values. The `analysis/` folder contains ranks, paired differences,
+checks on the numerical claims in the text and dataset dimensions.
 
-For the original **DCRN-A and DFCN comparison** and **Wiki evaluation**, use the
-[Kaggle notebook](notebooks/kaggle/01_main_experiments_kaggle.ipynb) or the
-Colab notebooks ([Table 3 main](notebooks/01_main_experiments.ipynb) and
-[Wiki transfer](notebooks/09_new_dataset.ipynb)), which support direct `git clone`
-with automatic SHA-256 dataset downloads as well as offline ZIP bundles. See the
-[formal guide](docs/formal.md) and the [coverage table](results/formal/main.csv).
-The earlier ten-seed DBLP study reached 67.19% ACC against 79.66%; the
-[gap analysis](docs/formal.md#where-the-dblp-gap-appears) keeps those
-measurements separate from the new runs. W&B logging defaults to offline, with
-optional direct uploads to
-[dcrn-reproduction](https://wandb.ai/nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm/dcrn-reproduction)
-([upload guide](docs/formal.md#optional-wb-uploads)).
+**Wiki evidence.** The ten paired neural results and ten K-means controls support the external metrics and paired tests.
+The original accuracy chart and cluster geometry summary are [report exhibits](results/report/README.md).
+Their underlying per-seed histories and embeddings were unavailable. The notebook displays the exhibits separately.
+Training Wiki again produces a new curve and new measurements.
 
-## Paper and scope
+## Choose a study
+
+| Notebook | What it reproduces | Optional training |
+| --- | --- | --- |
+| [Main comparison](notebooks/01_main_clustering_comparison.ipynb) | K-means, DFCN and DCRN-A on six graphs, 180 results | Matched initialization per graph and seed |
+| [AMAP](notebooks/02_amap_pretraining_and_fusion.ipynb) | Encoder branches, norm matching and 70 intervention runs | Seven configurations, with pilot and full schedules |
+| [Controlled ablations](notebooks/03_correlation_propagation_and_edge_ablations.ipynb) | Propagation, correlation, view-specific losses, epoch selection and edge controls | Separate pretraining per study and graph |
+| [All baselines](notebooks/04_full_baseline_comparison.ipynb) | 14 methods × 6 graphs × 10 seeds, including the main comparison | Eleven additional outputs with resumable training |
+| [Wiki](notebooks/05_wiki_transfer.ipynb) | External scores and paired tests on a seventh graph | Saves the learning curve and three geometry scores |
+| [Kaggle](notebooks/kaggle/main_and_wiki_comparisons.ipynb) | Main and Wiki comparisons | One selected graph or the complete study |
+
+Use [the measurement guide](results/report/README.md) to trace each result to its per-seed CSV.
+The main comparison and ablations have **different training protocols**. For example, on AMAP the main DCRN-A
+accuracy is 39.30%, the separate intervention control is 39.09% and the shared-pretraining ablation reaches 46.93%.
+Retain these as distinct estimates. The [training guide](docs/formal.md), [AMAP protocol](docs/amap-gap.md)
+and [baseline methods](docs/table3.md) describe the differences.
+
+## Train from scratch
+
+1. In Colab, open a study notebook and leave `package = None`. Training needs Internet access. For local execution, install the project dependencies below.
+2. Set `mode = "smoke"` and run all cells. This tests the pipeline on one seed. Its short schedule cannot estimate reported performance.
+3. Select a GPU for the long schedules. Use `formal` for the complete experiments or `full` for AMAP. Save the training directory on persistent storage. Start large graphs one at a time. Fresh results depend on hardware and numerical libraries.
+4. Review the separately labeled training outputs. The archived tables remain available for comparison. The optional training cells disable tracking uploads.
+
+In a fresh runtime the notebook retrieves the shared model, configuration and evaluation code from
+[a fixed GitHub revision](https://github.com/eiwik1402/clustering/tree/438a84fda3ecd35f64cd8ab39211aee3c638d4d2).
+It checks every selected file against its SHA-256 digest. Each notebook includes the extra training modules needed
+for that experiment. You can inspect their text in `inputs["training"]["extensions"]`.
+The data loader downloads and verifies the selected graph archives. AMAP training also downloads the public weights.
+
+The optional offline ZIP includes the seven checksum-verified datasets and the [public AMAP checkpoint](https://github.com/yueliu1999/DCRN/tree/189f6f3/model_pretrain).
+Source-only installations download inputs as needed. No original run directories or private checkpoints are required for review.
+
+## Source paper
 
 Yue Liu et al. [Deep Graph Clustering via Dual Correlation Reduction](paper/DCRN.pdf).
-*Proceedings of the AAAI Conference on Artificial Intelligence*, 36(7),
-7603–7611, 2022.
-
-Our target is to reproduce the full DCRN evaluation across all six datasets.
-We will distinguish baseline runs we perform from results quoted from the paper.
-The full comparison targets ten seeds for each method and dataset.
-The implementation follows the paper and the
-[DFCN backbone description](https://arxiv.org/abs/2012.09600).
-The [authors' implementation](https://github.com/yueliu1999/DCRN) informed
-supplementary placement comparisons. These are excluded from the primary experiment.
+*Proceedings of the AAAI Conference on Artificial Intelligence*, 36(7), 7603–7611, 2022.
+The backbone follows [DFCN](https://arxiv.org/abs/2012.09600). The [authors' implementation](https://github.com/yueliu1999/DCRN)
+provides an independent comparison for epoch selection.
 
 ## Setup
 
@@ -45,7 +64,7 @@ Python 3.11 version selected by `.python-version`.
 
 ```sh
 uv sync --locked
-uv run --locked python -c "import marimo, networkx, numpy, scipy, sklearn, torch, wandb; print('Imports OK')"
+uv run --locked python -c "import networkx, numpy, scipy, sklearn, torch, wandb; print('Imports OK')"
 ```
 
 Alternatively, use pip in a fresh Python 3.11 virtual environment.
@@ -150,6 +169,22 @@ performs row-wise L1 normalization. Use
 `preprocess_features(x, n_components=128, seed=42)` for an optional centered
 PCA projection with a dense output. The papers do not specify a universal
 PCA dimension. Record any projection, normalization and seed in the run config.
+
+## Verify or regenerate the submission
+
+Run these commands from the project root after installing the dependencies.
+Use the first command to regenerate the notebooks after editing the source measurements or teaching cells.
+
+```sh
+python -m scripts.build_notebooks
+python -m scripts.build_notebooks --check
+python -m unittest discover
+python -m scripts.package_submission
+```
+
+Add `--offline` to the last command when the verified data archives and public AMAP weights are available.
+The resulting `dist/graph_clustering_reproduction.zip` includes a checksum manifest.
+The optional command-line diagnostics below cover preliminary experiments. Their results stay separate from the report.
 
 ## Run two-view DCRN
 
@@ -301,92 +336,34 @@ improved on ACM and AMAP. The penalty defaults to zero.
 uv run --locked python -m scripts.diagnose_readout --datasets dblp acm --seeds 0
 ```
 
-Open the [marimo notebook](notebooks/00_dfcn_gpu_diagnostics.py) on a machine
-with the repository and dependencies. It selects CUDA when available. Start
-with the DBLP smoke check before choosing larger datasets. The notebook
-trains only when you click **Run selected trials**.
-
-```sh
-uv run --locked marimo edit notebooks/00_dfcn_gpu_diagnostics.py
-```
-
-For the same check from a terminal, run
+For a short DBLP test, run
 `uv run --locked python -m scripts.diagnose_dfcn --smoke --variants A F`.
 The [diagnostics guide](docs/backbone.md#fine-tuning-diagnostics) gives
 the full schedules, tracking options and interpretation.
 
-For the [IGAE pretraining investigation](docs/backbone.md#graph-encoder-pretraining),
-run `uv run --locked marimo edit notebooks/00_igae_pretraining.py`.
-This notebook retrains from scratch to show how the attribute and graph
+The [IGAE pretraining investigation](docs/backbone.md#graph-encoder-pretraining)
+shows how the attribute and graph
 encoders change during separate training, joint reconstruction and optional
 KL fine-tuning. It supports CPU and CUDA and uses the same dataset registry.
 
 The [center initialization study](docs/backbone.md#initialization-and-student-t-assignments)
 separates K-means initialization from the Student-t assignment rule on
-the same checkpoints. Open it with
-`uv run --locked marimo edit notebooks/00_center_initialization.py`.
-See the [paired results](results/summaries/dfcn_centers_summary.csv)
-and [per-seed observations with offline W&B run IDs](results/summaries/dfcn_centers.csv).
+the same checkpoints. See the [paired results](results/summaries/dfcn_centers_summary.csv)
+and [per-seed observations](results/summaries/dfcn_centers.csv).
 
 The [target refresh study](docs/backbone.md#target-refresh-frequency) keeps
 variant J's initialization fixed and compares four refresh intervals with
-a frozen target. Open `uv run --locked marimo edit notebooks/00_target_refresh.py`
-or inspect the [five schedules](results/summaries/dfcn_refresh_summary.csv)
+a frozen target. See the [five schedules](results/summaries/dfcn_refresh_summary.csv)
 and [per-seed target measurements](results/summaries/dfcn_refresh.csv).
 
 The [J4 stopping study](docs/backbone.md#when-to-stop-j4) compares five
-rules on ten DBLP seeds. Open the [CPU/CUDA notebook](notebooks/00_early_stopping.py)
-with `uv run --locked marimo edit notebooks/00_early_stopping.py`. See the
+rules on ten DBLP seeds. See the
 [summary](results/summaries/dfcn_stopping_summary.csv),
-[per-seed scores and offline W&B IDs](results/summaries/dfcn_stopping.csv)
+[per-seed scores](results/summaries/dfcn_stopping.csv)
 and [inputs to each decision](results/summaries/dfcn_stopping_checks.csv).
 
 The [ACM comparison](docs/backbone.md#transfer-of-the-dblp-schedules-to-acm)
 checks J1 at epoch 200 and J4 at epochs 100 and 200 on ten matched seeds.
-Open `uv run --locked marimo edit notebooks/00_acm_transfer.py` to inspect
-the saved results or repeat the fits on CPU or CUDA. The
-[summary](results/summaries/dfcn_acm_summary.csv) includes errors against
+The [summary](results/summaries/dfcn_acm_summary.csv) includes errors against
 DFCN in DCRN Table 3. The [observations](results/summaries/dfcn_acm.csv)
-include checkpoint hashes and offline W&B IDs.
-
-## Formal experiments in Google Colab and Kaggle
-
-This branch keeps only the **main Table 3 comparison** and the **Wiki new-dataset evaluation** (paper and custom ablation notebooks are maintained on a separate branch). All formal notebooks support direct `git clone` with automatic dataset download and SHA-256 verification, as well as optional offline ZIP bundles and direct W&B sync (`sync_wandb = True`).
-
-| Notebook | Platform | Scope | Output | W&B Project |
-| --- | --- | --- | --- | --- |
-| [01_main_experiments.ipynb](notebooks/01_main_experiments.ipynb) | Google Colab / Jupyter | Table 3 on the six original datasets (`main`) | [main.csv](results/formal/main.csv) | [dcrn-reproduction](https://wandb.ai/nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm/dcrn-reproduction) |
-| [09_new_dataset.ipynb](notebooks/09_new_dataset.ipynb) | Google Colab / Jupyter | New dataset transfer on Wiki, 17 classes (`wiki`) | [wiki.csv](results/formal/wiki.csv) | [dcrn-reproduction](https://wandb.ai/nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm/dcrn-reproduction) |
-| [01_main_experiments_kaggle.ipynb](notebooks/kaggle/01_main_experiments_kaggle.ipynb) | Kaggle | Combined runner for `main` and `wiki` | [main.csv](results/formal/main.csv) / [wiki.csv](results/formal/wiki.csv) | [dcrn-reproduction](https://wandb.ai/nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm/dcrn-reproduction) |
-
-Use the [Python entry point](notebooks/01_main_experiments.py) from the repository root.
-
-```sh
-uv run --locked python notebooks/01_main_experiments.py --smoke --datasets dblp --no-wandb
-uv run --locked python notebooks/01_main_experiments.py --study main --datasets dblp --seeds 0 --device cpu
-uv run --locked python notebooks/01_main_experiments.py --study wiki --datasets wiki --seeds 0 --device cpu
-```
-
-The ten-seed protocol, [paired differences](results/formal/pairs.csv), W&B online
-sync, and packaging instructions are in the [formal guide](docs/formal.md).
-The `00_*.py` marimo notebooks document earlier backbone diagnostics.
-
-## Repository layout
-
-Local downloads, processed caches and model weights under `data/` and
-`checkpoints/` are ignored by Git.
-
-| Path | Purpose |
-| --- | --- |
-| `src/` and `src/models/` | Shared data, evaluation, training, and model code |
-| `configs/` | Pinned dataset registry and experiment settings |
-| `tests/` | Checks for preprocessing, metrics, losses, and models |
-| `notebooks/` | Kaggle and Colab experiments and historical marimo diagnostics |
-| `results/` | Tables, figures, and run summaries |
-
-## Team
-
-| Name | Student ID (MSSV) |
-| --- | --- |
-| Nguyễn Minh Khoa | 24127188 |
-| Hoàng Trung Kiên | 24127194 |
+include checkpoint hashes.

@@ -1,0 +1,20 @@
+{
+  "environment": {
+    "source": "5117d3d092824587e7bd095630aa47774dd6bd34e1a89448a0ec742409713fd5",
+    "data": "19e19dee550b88fd51e9fee4347a7cd801b6fb5e44a76d82bedf58f9aac074ee",
+    "smoke": false,
+    "device": "cuda",
+    "gpu": "NVIDIA L4",
+    "torch": "2.14.1+cu130",
+    "python": "3.13.18",
+    "sklearn": "1.6.1",
+    "numpy": "2.4.6",
+    "author_sha256": "799a264d2d75624b932bdb87cdc4b90323642799b5033d53ce0c20927183defd"
+  },
+  "runs": 21,
+  "files": {
+    "summary.csv": "367201ba51ea207ad3b27852ffd03e591b53262453a7c4b0ca27af249e9b34a8",
+    "paired.csv": "80b6b3974b7644d33ea3f87d3d9b9375fc7536fa7d2a6c24f36c9d2d04663079",
+    "scores.csv": "ae321a07e7d148226be0bbba67741a567b107b7d4f2b5fd83a3034176585438d"
+  }
+}

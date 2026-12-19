@@ -5,7 +5,6 @@ description = "Reproduction of Dual Correlation Reduction Network for attributed
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "marimo",
     "networkx",
     "numpy",
     "scikit-learn",

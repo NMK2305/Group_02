@@ -122,6 +122,9 @@ if __name__ == "__main__":
     parser.add_argument("checkout", type=Path)
     parser.add_argument("--datasets", nargs="+", choices=SUPPORTED, default=SUPPORTED)
     parser.add_argument("--seed", type=int, default=3)
+    parser.add_argument(
+        "--output", type=Path, default=PROJECT / "runs/published_implementation"
+    )
     args = parser.parse_args()
     for name in args.datasets:
-        reference(args.checkout, name, args.seed, PROJECT / "results/table3/author")
+        reference(args.checkout, name, args.seed, args.output)

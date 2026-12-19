@@ -19,8 +19,6 @@ dist/
 .DS_Store
 
 # Notebook state and experiment logs
-__marimo__/
-.marimo/
 wandb/
 runs/
 /results/dfcn_diagnostics/
@@ -43,3 +41,8 @@ runs/
 *.out
 *.synctex.gz
 *.toc
+
+# Local manuscript drafts and generated training outputs
+/output/
+.ipynb_checkpoints/
+/results/formal/runs/

@@ -68,7 +68,7 @@ loss at all 400 updates from the earlier ablation and integration runs.
 | 1,000 | 68.08 | 35.59 | 32.04 | 67.77 | 0.13306 |
 
 The [endpoint table](../results/summaries/dcrn_dblp_gamma.csv) includes
-the offline W&B IDs. The [72 gradient measurements](../results/summaries/dcrn_dblp_gamma_gradients.csv)
+the observed scores. The [72 gradient measurements](../results/summaries/dcrn_dblp_gamma_gradients.csv)
 show why the size of the scalar loss alone can mislead. At the first
 step with γ = 1,000, the weighted propagation loss was 1.105 and the
 feature loss was 0.874. Their gradient norms were 3.22 and 23.61.
@@ -150,9 +150,7 @@ For the ACM pilot use `--dataset acm` in place of `--validated-dblp`,
 select `--seeds 0 1 2`, use a new directory and specify
 `--study transfer_pilot` for analysis. Use `--study transfer` for ten seeds.
 
-Run `uv run --locked marimo edit notebooks/00_dcrn_gamma.py` on a CUDA
-machine or CPU. The [notebook](../notebooks/00_dcrn_gamma.py) opens in
-saved mode. Smoke checks the pipeline. Validation runs DBLP seeds 0–9
+Validation runs DBLP seeds 0–9
 with γ = 0 and 1,000 and optionally one smaller positive weight. Freeze
 the choice before running validation and keep it fixed for ACM transfer.
 Use ACC as the primary outcome and retain NMI, ARI and macro F1.
@@ -161,5 +159,4 @@ For DBLP, read the nine-seed table excluding development seed 3 first.
 The all-seed table includes seed 3 for comparability with the project
 protocol. Each row reports the mean, population standard deviation,
 paired change from γ = 1,000 in percentage points, dispersion of paired
-changes, wins and ties. The notebook keeps reruns separate from the
-repository tables and skips completed seed groups on restart.
+changes, wins and ties. Use a separate output directory for each replication.

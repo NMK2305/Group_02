@@ -1,6 +1,5 @@
 {
   "src_sha256": "0748aa88c69f3c90013a911b2b9f3f9afdaf20e5273ea572bd0132f50a23adf3",
-  "colab_git": "048229e41e853f45cfc51232fa671a5d1bae3e42",
   "files": {
     "runs/acm/0/seed-0/DCRN-A.json": "f4e5a63281b8a7ccaf08b218a07d9ec40bbb35af01f3a09c79392486fb007a84",
     "runs/acm/0/seed-0/DFCN.json": "7a18d6218edc3a82186bf747330d2f02225b14905b499f80c5d658bff421e854",
@@ -306,7 +305,7 @@
   "tables": {
     "Table-3.csv": "463cf7ffce579912a3a086d8e54c328dcfbb6f8f93fc23c17b25fad083a43707",
     "attributes.csv": "d6c8a090dfe89db3291f01d4967fd7e773c76f78d39e1d5233b0b29a39aece55",
-    "endpoints.csv": "9eb10eb6be50c9d8cc3cb900c237f9d0432ed1e5280253f7cfb83b0619536f1d",
+    "endpoints.csv": "a0ac34f03a0f6eff8d306fdff812bc283385cc868f0118c7d370ccb8d66eaee8",
     "main.csv": "7e38f729729094f07981cb16f8285c238b91aa1a92a3ccc2330a4ffd58152d29",
     "pairs.csv": "e7e08dbca4662e0c4455d338ab1e68a6b1d0e7f53513dd99a82e2bfc7984de85"
   }

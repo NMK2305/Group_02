@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import subprocess
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -24,6 +23,7 @@ def build(destination: Path = DESTINATION):
             PROJECT / "scripts" / f"{name}.py"
             for name in (
                 "formal",
+                "wiki_evaluation",
                 "run_dcrn",
                 "attribute_control",
                 "tracking_snapshot",
@@ -31,7 +31,7 @@ def build(destination: Path = DESTINATION):
                 "diagnose_revised_dblp",
             )
         ),
-        PROJECT / "notebooks/01_main_experiments.py",
+        PROJECT / "scripts/run_main_experiments.py",
         PROJECT / "configs/datasets.json",
         PROJECT / "configs/dfcn_diagnostics.json",
         PROJECT / "configs/dfcn_stopping.json",
@@ -42,9 +42,7 @@ def build(destination: Path = DESTINATION):
     hashes = {}
     manifest = {
         "source_sha256": FROZEN,
-        "git_head": subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=PROJECT, text=True
-        ).strip(),
+        "git_head": "",
         "sha256": hashes,
     }
     with atomic_output(destination) as tmp:

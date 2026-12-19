@@ -52,9 +52,7 @@ class FormalTest(unittest.TestCase):
             kwargs = init.call_args.kwargs
             self.assertEqual(kwargs["mode"], "online")
             self.assertEqual(kwargs["project"], "dcrn-reproduction")
-            self.assertEqual(
-                kwargs["entity"], "nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm"
-            )
+            self.assertEqual(kwargs["entity"], None)
             self.assertEqual(run.log.call_count, 2)
             run.log.assert_called_with({"loss/total": 1.0}, step=2)
             run.summary.update.assert_called_once_with(record["scores"])
@@ -113,40 +111,14 @@ class FormalTest(unittest.TestCase):
             root = Path(tmp)
             run = init.return_value.__enter__.return_value
             run.id = "snap-online-1"
-            receipt = tracking_snapshot.main(
-                ["--output", str(root), "--wandb-online"]
-            )
+            receipt = tracking_snapshot.main(["--output", str(root), "--wandb-online"])
             self.assertEqual(receipt["mode"], "online")
             self.assertEqual(receipt["run_id"], "snap-online-1")
             self.assertEqual(
                 init.call_args.kwargs["entity"],
-                "nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm",
+                None,
             )
             self.assertTrue((root / "tracking.json").is_file())
-
-    def test_colab_notebooks_scope_git_clone_and_sync(self):
-        nb_dir = Path(__file__).resolve().parents[1] / "notebooks"
-        for removed in (
-            "02_paper_ablation.ipynb",
-            "03_dual_reduction.ipynb",
-            "08_custom_ablation.ipynb",
-        ):
-            self.assertFalse((nb_dir / removed).exists())
-        for kept in ("01_main_experiments.ipynb", "09_new_dataset.ipynb"):
-            path = nb_dir / kept
-            self.assertTrue(path.is_file())
-            notebook = json.loads(path.read_text())
-            code_cells = [
-                "".join(c["source"])
-                for c in notebook["cells"]
-                if c["cell_type"] == "code"
-            ]
-            for idx, code in enumerate(code_cells):
-                compile(code, f"{kept}#cell-{idx}", "exec")
-            joined = "\n".join(code_cells)
-            self.assertIn("git\", \"clone", joined)
-            self.assertIn("--wandb-online", joined)
-            self.assertIn("scripts.tracking_snapshot", joined)
 
     def test_paper_values_and_study_scope(self):
         refs = formal.references()

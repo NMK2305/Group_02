@@ -1,0 +1,13 @@
+{
+  "source": "453b67cb07906d34427520d202c19c63efc6eae093b6247dcf15cb402b1dd52f",
+  "count": 840,
+  "files": {
+    "Table-3.csv": "86e0d9e8ef110e8560aab776aa1b944dfc99edfd69208263a081ab9a96ace68f",
+    "contrasts.csv": "d487af084e612b5ae83b93f96e7c45c73ac070a40b616a95d33999b6784462fe",
+    "endpoints.csv": "f3fd6bd1f386115566ef937e9780a4bd734570ea0378525809867ecbdef6a17f",
+    "main.csv": "d007117d56e7e818e9e25de3bf319163083a7ffd5fd5cdeb89ffab7f2790e272",
+    "manifest.json": "aa0d2fddb6eae1f3fc002cb29a52de8eb626f69cb9341ad2d0607f7d8474720b",
+    "paper.csv": "b38205bb3fdc2a0cec3672055759fa463e9c8626abbb0d325eba60aa3a8b7251",
+    "ranked_gaps.csv": "56a9117c5ba356a766db3dd836a4a96ab1d7aa20c2ff8ee617272ab59dec0a9f"
+  }
+}

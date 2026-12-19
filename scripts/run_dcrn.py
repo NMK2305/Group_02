@@ -6,6 +6,7 @@ import json
 import math
 import os
 import subprocess
+import shutil
 from dataclasses import asdict, replace
 from itertools import product
 from pathlib import Path
@@ -73,7 +74,7 @@ def prepare(graph, features, seed, args):
 
 
 WANDB_PROJECT = "dcrn-reproduction"
-WANDB_ENTITY = "nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm"
+WANDB_ENTITY = None
 
 
 def log_run(record, *, online=False):
@@ -82,9 +83,7 @@ def log_run(record, *, online=False):
 
     project = os.environ.get("WANDB_PROJECT", "").strip() or WANDB_PROJECT
     entity = (
-        os.environ.get("WANDB_ENTITY", "").strip() or WANDB_ENTITY
-        if online
-        else None
+        os.environ.get("WANDB_ENTITY", "").strip() or WANDB_ENTITY if online else None
     )
     snapshots = {g["epoch"]: g for g in record["gradients"]}
     with wandb.init(
@@ -228,12 +227,16 @@ def run(args, *, checkpoint=None, experiment=None):
     torch.set_num_threads(1)
     graph = load_dataset(args.dataset, offline=True)
     features = features_for(graph)
-    git = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=PROJECT, capture_output=True, text=True
+    git = (
+        subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=PROJECT, capture_output=True, text=True
+        )
+        if shutil.which("git")
+        else None
     )
     source_sha256 = source_digest()
     snapshot = PROJECT / "snapshot.json"
-    git_head = git.stdout.strip()
+    git_head = git.stdout.strip() if git else ""
     if snapshot.exists():
         manifest = json.loads(snapshot.read_text())
         if manifest["source_sha256"] != source_sha256:
@@ -256,7 +259,15 @@ def run(args, *, checkpoint=None, experiment=None):
 
             model = load_pretrained(path, device=args.device)
 
+            evaluation = None
+            if args.dataset == "wiki":
+                from scripts.wiki_evaluation import WikiEvaluation
+
+                evaluation = WikiEvaluation(model, features, graph, cfg, seed)
+
             def progress(epoch, losses):
+                if evaluation is not None:
+                    evaluation.observe(epoch)
                 if epoch == 1 or epoch % 25 == 0:
                     print(
                         f"{variant} gamma {gamma} seed {seed} epoch {epoch} loss {losses['total']:.6f}",
@@ -307,6 +318,14 @@ def run(args, *, checkpoint=None, experiment=None):
                 losses=fit.loss_history,
                 gradients=snapshots,
             )
+            if evaluation is not None:
+                if any(
+                    evaluation.history[-1][k] != value for k, value in scores.items()
+                ):
+                    raise ValueError(
+                        "Wiki final evaluation differs from the training endpoint"
+                    )
+                record.update(internal=evaluation.internal, history=evaluation.history)
             if experiment:
                 record["experiment"] = experiment
             folder = args.output / f"seed-{seed}"

@@ -1,9 +1,10 @@
-"""Log verified baseline scores to the team's W&B project, retaining stable run IDs."""
+"""Log verified baseline scores to a user-selected W&B project, retaining stable run IDs."""
 
 import argparse
 import hashlib
 import json
 import math
+import os
 import time
 from pathlib import Path
 
@@ -13,8 +14,8 @@ from src.metrics import METRICS
 from src.data import DATASETS
 from src.data.download import atomic_output
 
-ENTITY = "nguyenminhkhoa2305-i-h-c-qu-c-gia-tp-hcm"
-PROJECT = "dcrn-reproduction"
+ENTITY = os.environ.get("WANDB_ENTITY")
+PROJECT = os.environ.get("WANDB_PROJECT", "dcrn-reproduction")
 GROUP = "table3-full-v1"
 
 
@@ -30,6 +31,8 @@ def track(root, datasets=None, upload=False):
     """Verify existing project entries and upload only missing, locally audited endpoints."""
     import wandb
 
+    if not ENTITY:
+        raise ValueError("Set WANDB_ENTITY to the intended tracking workspace.")
     data, _ = audit(root)
     pending = {
         key(r): r

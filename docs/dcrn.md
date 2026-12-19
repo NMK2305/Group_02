@@ -1,10 +1,8 @@
 # Two-view DCRN
 
 The [training loop](../src/train_dcrn.py) follows Algorithm 1 of
-[Liu et al., AAAI 2022](../paper/DCRN.pdf). It uses the team's
+[Liu et al., AAAI 2022](../paper/DCRN.pdf). It uses the
 [DFCN encoders, fusion and decoders](backbone.md#interface-for-dcrn).
-The view design, seeded group readout and ablation switches build on the
-team's [DCRN branch](https://github.com/eiwik1402/clustering/tree/0321a0f).
 The [authors' release](https://github.com/yueliu1999/DCRN/tree/189f6f3)
 served as a reference for comparison. Training uses our own code and
 locally pretrained weights.
@@ -71,7 +69,7 @@ repeats the comparison on nine additional seeds.
   diagonal squared errors are divided by N for sample correlation and by
   d² for feature correlation. Off-diagonal errors are averaged over all
   distinct pairs. Use `--feature-weighting balanced` to divide the feature
-  diagonal by d, as in the teammate's version. The implementation computes
+  diagonal by d. The implementation computes
   the squared norm of the cross-view cosine matrix from two smaller Gram
   matrices. Tests compare the value and gradients to an explicit matrix.
 - **Readout.** Figure 3 averages groups of nodes without specifying their

@@ -1,0 +1,16 @@
+{
+  "source": "5117d3d092824587e7bd095630aa47774dd6bd34e1a89448a0ec742409713fd5",
+  "data": "19e19dee550b88fd51e9fee4347a7cd801b6fb5e44a76d82bedf58f9aac074ee",
+  "smoke": false,
+  "device": "cpu",
+  "gpu": null,
+  "torch": "2.15.0",
+  "python": "3.11.14",
+  "sklearn": "1.9.1",
+  "numpy": "2.4.6",
+  "author_sha256": "799a264d2d75624b932bdb87cdc4b90323642799b5033d53ce0c20927183defd",
+  "pilot_script": "45ff92434dbc98dedc0cab79c090620eafe0710cafd8cb54a9323c4368ed7103",
+  "probes": "dc5a930a96d359725a9636ec65cc85d3641c506090e771f1f9cb827bed224193",
+  "pilot": "d7f9721c0839da04476bfa79dd6f0e4bda0fa87a24dd95a228dac21d310f4904",
+  "summary": "215436ef235ba4a322cd7ce12d8e190e4e87376d1ba59070e8623fb9a85a5e76"
+}

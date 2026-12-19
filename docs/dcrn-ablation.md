@@ -10,7 +10,7 @@ The control still had higher NMI and ARI.
 
 Each row keeps the inputs and correlation terms fixed. The last column
 measures the change in accuracy when propagation is enabled. Differences
-use the unrounded [scores and offline run IDs](../results/summaries/dcrn_dblp_ablation.csv).
+use the unrounded [per-seed scores](../results/summaries/dcrn_dblp_ablation.csv).
 
 | Inputs | Correlation losses | ACC without propagation | ACC with propagation | Change in points |
 | --- | --- | ---: | ---: | ---: |

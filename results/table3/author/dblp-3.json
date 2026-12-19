@@ -1,0 +1,31 @@
+{
+  "dataset": "dblp",
+  "seed": 3,
+  "git": "189f6f389a3e4f13d4b855b0d1035560238ecbf8",
+  "archive": "5aef3f949f3475f1b238d31a92103af3aa9a82f990b4adee44115527260c74d3",
+  "checkpoint": "6eae9e8bd4a534c107b95f43ed12064e75c8b301ddab87381a9f9f138da47dfe",
+  "torch": "2.15.0",
+  "numpy": "2.4.6",
+  "sklearn": "1.9.1",
+  "device": "cpu",
+  "best": {
+    "acc": 0.7641,
+    "nmi": 0.4542,
+    "ari": 0.4814,
+    "macro_f1": 0.7622
+  },
+  "last": {
+    "epoch": 400,
+    "acc": 0.7478,
+    "nmi": 0.4396,
+    "ari": 0.4646,
+    "macro_f1": 0.7443
+  },
+  "initial": {
+    "epoch": 0,
+    "acc": 0.7387,
+    "nmi": 0.4038,
+    "ari": 0.4228,
+    "macro_f1": 0.7354
+  }
+}

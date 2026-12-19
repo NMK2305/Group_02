@@ -1,0 +1,183 @@
+"""Numerical checks for statements accompanying the experimental tables."""
+
+from collections import Counter
+from statistics import mean
+
+
+def paired_scores(study, dataset, model, reference, metric="acc"):
+    """Subtract within seeds before averaging. Ties count for neither method."""
+    scores = {
+        (r["model"], int(r["seed"])): float(r[metric])
+        for r in study["rows"]
+        if r["dataset"] == dataset
+    }
+    delta = [100 * (scores[model, s] - scores[reference, s]) for s in study["seeds"]]
+    return dict(
+        dataset=dataset,
+        model=model,
+        reference=reference,
+        metric=metric,
+        n=len(delta),
+        delta_pp=mean(delta),
+        wins=sum(d > 0 for d in delta),
+        ties=delta.count(0),
+    )
+
+
+def compare_core(study, summary, author_curve):
+    """Keep the published reference separate from the single CPU replication."""
+    scores = [r for r in summary if r["model"] == "DCRN-A"]
+    gaps = []
+    for metric in ["acc", "all four metrics"]:
+        group = [r for r in scores if metric != "acc" or r["metric"] == "acc"]
+        gaps.append(
+            dict(
+                metric=metric,
+                comparisons=len(group),
+                below_paper=sum(r["gap_pp"] < 0 for r in group),
+                mean_relative_error_pct=mean(r["relative_error_pct"] for r in group),
+            )
+        )
+    yield "mean_relative_errors", gaps
+    yield (
+        "paired_core_accuracy",
+        [
+            paired_scores(study, d, "DCRN-A", m)
+            for d in study["datasets"]
+            for m in ("DFCN", "K-Means")
+        ],
+    )
+    final = 100 * float(
+        next(
+            r["acc"]
+            for r in study["rows"]
+            if r["dataset"] == "dblp" and r["model"] == "DCRN-A" and int(r["seed"]) == 3
+        )
+    )
+    last, best = 100 * author_curve[-1], 100 * max(author_curve[1:])
+    yield (
+        "dblp_epoch_selection",
+        [
+            dict(
+                dataset="dblp",
+                seed=3,
+                implementation_acc=final,
+                published_code_final=last,
+                published_code_peak=best,
+                selection_gain_pp=best - last,
+                final_gap_pp=final - last,
+            )
+        ],
+    )
+
+
+def rank_methods(study, summary):
+    """Rank unrounded means for each dataset and metric, including ties."""
+    winners = Counter()
+    ranks = []
+    for ds in study["datasets"]:
+        for metric in study["metrics"]:
+            scores = {
+                r["model"]: r["mean_pct"]
+                for r in summary
+                if r["dataset"] == ds and r["metric"] == metric
+            }
+            top = max(scores.values())
+            for method, score in scores.items():
+                rank = 1 + sum(value > score for value in scores.values())
+                if rank == 1:
+                    winners[method] += 1
+                ranks.append(
+                    dict(
+                        dataset=ds,
+                        metric=metric,
+                        method=method,
+                        rank=rank,
+                        score_pct=score,
+                        gap_to_leader_pp=score - top,
+                    )
+                )
+    yield "method_rankings", ranks
+    yield (
+        "metric_wins",
+        [dict(method=m, first_places=n) for m, n in winners.most_common()],
+    )
+    yield (
+        "paired_accuracy_against_mvgrl",
+        [paired_scores(study, d, "DCRN-A", "MVGRL") for d in study["datasets"]],
+    )
+
+
+def compare_amap(studies, shares):
+    """Separate the exploratory seeds from the seven follow-up seeds."""
+    contrasts = []
+    for name, seeds in [
+        ("pilot", range(3)),
+        ("follow_up", range(3, 10)),
+        ("all", range(10)),
+    ]:
+        for stage in ("joint", "final"):
+            study = dict(studies[stage], seeds=list(seeds))
+            for model, reference in [
+                *study["references"].items(),
+                ("pca_row_normalization", "control"),
+            ]:
+                contrasts.append(
+                    dict(
+                        subset=name,
+                        stage=stage,
+                        **paired_scores(study, "amap", model, reference),
+                    )
+                )
+    yield "amap_seed_subsets", contrasts
+    before, after = (
+        {
+            (r["model"], int(r["seed"])): 100 * float(r["acc"])
+            for r in studies[stage]["rows"]
+        }
+        for stage in ("joint", "final")
+    )
+    changes = []
+    for arm in studies["final"]["models"]:
+        keys = [(arm, s) for s in studies["final"]["seeds"]]
+        delta = [after[k] - before[k] for k in keys]
+        changes.append(
+            dict(
+                treatment=arm,
+                change_pp=mean(delta),
+                decreases=sum(v < 0 for v in delta),
+                largest_cluster_before_pct=mean(shares[arm]["joint"]),
+                largest_cluster_final_pct=mean(shares[arm]["final"]),
+            )
+        )
+    yield "amap_stage_changes", changes
+
+
+def compare_components(studies):
+    """Within each ablation, vary one component at a time on identical seeds."""
+    pairs = [
+        ("propagation", "DCRN-A", "Baseline-D"),
+        ("correlation", "Baseline-S", "DFCN"),
+        ("correlation", "Baseline-D", "Baseline-S"),
+        ("correlation", "Baseline-D", "Baseline-F"),
+    ]
+    return [
+        dict(study=name, **paired_scores(studies[name], ds, model, ref))
+        for name, model, ref in pairs
+        for ds in studies[name]["datasets"]
+    ]
+
+
+def wiki_tests(study):
+    """Compute two-sided paired tests using the original, unrounded seed scores."""
+    from scipy.stats import ttest_rel, wilcoxon
+
+    values = {(r["model"], int(r["seed"])): float(r["acc"]) for r in study["rows"]}
+    a, b = ([values[m, s] for s in study["seeds"]] for m in ("DCRN-A", "DFCN"))
+    return [
+        dict(
+            **paired_scores(study, "wiki", "DCRN-A", "DFCN"),
+            paired_t_p=float(ttest_rel(a, b).pvalue),
+            wilcoxon_p=float(wilcoxon(a, b).pvalue),
+        )
+    ]

@@ -18,7 +18,7 @@ from src.data.download import PROJECT
 
 class KaggleTest(unittest.TestCase):
     def test_notebook_configuration(self):
-        path = PROJECT / "notebooks/kaggle/01_main_experiments_kaggle.ipynb"
+        path = PROJECT / "notebooks/kaggle/main_and_wiki_comparisons.ipynb"
         notebook = json.loads(path.read_text())
         cells = {
             c["id"]: "".join(c["source"])
@@ -27,13 +27,12 @@ class KaggleTest(unittest.TestCase):
         }
         for name, code in cells.items():
             compile(code, name, "exec")
-        self.assertIn(FROZEN, cells["unpack"])
-        self.assertIn('mode = "smoke"', cells["settings"])
-        self.assertIn('source_mode = "auto"', cells["settings"])
-        self.assertIn('git", "clone', cells["unpack"])
-        self.assertIn('choices = ("main", "wiki")', cells["runtime-check"])
-        self.assertIn("scripts.tracking_snapshot", cells["sync-wandb"])
-        self.assertIn("--wandb-online", cells["sync-wandb"])
+        self.assertIn('mode = "review"', cells["settings"])
+        self.assertIn('study = "main"', cells["settings"])
+        self.assertIn("locate_project", cells["runtime"])
+        self.assertIn("--no-wandb", cells["paired"])
+        self.assertIn("wiki_diagnostics", cells["geometry"])
+        self.assertIn("fit_comparison", cells["train"])
 
     @unittest.skipUnless(os.getenv("DCRN_TEST_DATA") == "1", "requires local datasets")
     def test_offline_bundle(self):
